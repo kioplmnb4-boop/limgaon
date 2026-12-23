@@ -45,20 +45,24 @@ async function seed() {
   if (!a) {
     const uid = 'u' + crypto.randomBytes(9).toString('hex');
     const r = await pool.query(`INSERT INTO users(id,login,pass,nick,admin,fresh) VALUES($1,'admin',$2,'admin',true,$3) ON CONFLICT DO NOTHING`, [uid, await hash(set ? ADMIN_PW : 'admin'), !set]);
-    if (r.rowCount) await pool.query(`INSERT INTO docs(col,uid,data) VALUES('prof',$1,$2)`, [uid, { n: 'admin', ic: 'Viego', t: Date.now() }]);
+    if (r.rowCount) await pool.query(`INSERT INTO docs(col,uid,data) VALUES('prof',$1,$2)`, [uid, { n: 'admin', ic: 'Viego', a: 1, t: Date.now() }]);
   } else if (set && !await same(ADMIN_PW, a.pass)) { await pool.query('UPDATE users SET pass=$1, fresh=false WHERE id=$2', [await hash(ADMIN_PW), a.id]); await pool.query('DELETE FROM sessions WHERE uid=$1', [a.id]); }
+  // 관리자 표시(a)는 서버만 붙인다. 보낸 값에 있어도 clean이 버린다
+  await pool.query(`UPDATE docs SET data=data||'{"a":1}' WHERE col='prof' AND uid IN (SELECT id FROM users WHERE admin) AND NOT data ? 'a'`);
 }
 
 const nickOf = v => str(v, 40).trim().replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '').replace(/\s+/g, ' ');
 const nickKey = n => n.normalize('NFKC').replace(/\s/g, '').toLowerCase();
 function nickCheck(v, admin) { const n = nickOf(v); if (n.length > 12 || nickKey(n).length < 2) throw fail(400, '닉네임은 2~12글자로 써주세요.'); if (!admin && /admin|관리자|운영자/.test(nickKey(n))) throw fail(400, '관리자로 보이는 닉네임은 쓸 수 없어요.'); return n; }
+// 아이디: 한글, 영어, 숫자, _ 와 띄어쓰기. 대소문자와 띄어쓰기만 다르면 같은 아이디로 본다
+const idKey = v => str(v, 60).normalize('NFC').replace(/\s/g, '').toLowerCase();
 async function newSession(uid) { const t = crypto.randomBytes(32).toString('base64url'); await pool.query(`INSERT INTO sessions VALUES($1,$2,now()+interval '30 days')`, [sha(t), uid]); return t; }
 
 async function signup({ id, pw, nick, ic }, champs) {
-  await open(); const login = str(id, 40).trim().toLowerCase();
-  if (!/^[a-z0-9_]{4,20}$/.test(login)) throw fail(400, '아이디는 영어와 숫자로 4~20글자로 써주세요.');
+  await open(); const raw = str(id, 60).normalize('NFC').trim(), login = idKey(id);
+  if (raw.length > 14 || !/^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_ ]+$/.test(raw) || login.length < 2) throw fail(400, '아이디는 한글, 영어, 숫자로 2~14글자로 써주세요.');
   if (typeof pw !== 'string' || pw.length < 8 || pw.length > 100) throw fail(400, '비밀번호는 8글자 이상으로 써주세요.');
-  if (pw.toLowerCase() === login) throw fail(400, '비밀번호를 아이디와 다르게 써주세요.');
+  if (idKey(pw) === login) throw fail(400, '비밀번호를 아이디와 다르게 써주세요.');
   const n = nickCheck(nick), h = await hash(pw), uid = 'u' + crypto.randomBytes(9).toString('hex'), c = await pool.connect();
   const data = { n, ic: Object.hasOwn(champs, ic) ? ic : 'Jinx', t: Date.now() };
   try {
@@ -70,7 +74,7 @@ async function signup({ id, pw, nick, ic }, champs) {
 }
 const tries = new Map();
 async function login({ id, pw, npw }) {
-  await open(); const l = str(id, 40).trim().toLowerCase(), t = tries.get(l);
+  await open(); const l = idKey(id), t = tries.get(l);
   if (t && t.until < Date.now()) tries.delete(l); else if (t?.n >= 10) throw fail(429, '비밀번호를 너무 많이 틀렸어요. 15분 뒤에 다시 해주세요.');
   const u = (await pool.query('SELECT id,pass,admin,fresh,banned FROM users WHERE login=$1', [l])).rows[0], ok = await same(typeof pw === 'string' ? pw.slice(0, 100) : '', u?.pass || DUMMY);
   if (!u || !ok) { if (tries.size > 5000) tries.clear(); tries.set(l, { n: (tries.get(l)?.n || 0) + 1, until: Date.now() + 9e5 }); throw fail(401, '아이디나 비밀번호가 맞지 않아요.'); }
@@ -124,7 +128,7 @@ function clean(col, d, champs, admin) {
   if (col === 'ccmts') return a(300, x => ({ id: str(x.id, 40), c: str(x.c, 30), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12) }));
   if (col === 'dm') return a(400, x => ({ i: str(x.i, 40), t: num(x.t), k: str(x.k, 40), v: str(x.v, 40), c: str(x.c, 3000) }));
   if (col === 'likes') return { ids: arr(d.ids, 400).map(x => str(x, 40)).filter(Boolean) };
-  if (col === 'prof') { const pk = str(d.pk, 120); return { n: nickCheck(d.n, admin), ic: Object.hasOwn(champs, d.ic) ? d.ic : 'Jinx', t: num(d.t), ...(/^[\w-]{40,50}\.[\w-]{40,50}$/.test(pk) ? { pk } : {}) }; }
+  if (col === 'prof') { const pk = str(d.pk, 120); return { n: nickCheck(d.n, admin), ic: Object.hasOwn(champs, d.ic) ? d.ic : 'Jinx', t: num(d.t), ...(admin ? { a: 1 } : {}), ...(/^[\w-]{40,50}\.[\w-]{40,50}$/.test(pk) ? { pk } : {}) }; }
   // chat: 나만 읽는 대화 열쇠와 읽음, 차단 표시
   const m = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^u[0-9a-f]{18}$/.test(k) && ['number', 'boolean'].includes(typeof v)).slice(0, 2000)), j = d.jwk || {};
   return { jwk: { kty: 'EC', crv: 'P-256', x: str(j.x, 60), y: str(j.y, 60), d: str(j.d, 60) }, read: m(d.read), block: m(d.block) };

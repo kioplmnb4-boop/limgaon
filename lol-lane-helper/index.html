@@ -145,7 +145,7 @@ main{display:grid;gap:16px}
 /* 커뮤니티 */
 .xh1{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;margin-bottom:12px}#xw{display:grid;gap:12px;margin:0 0 16px}#xw[hidden]{display:none}.x2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 #cmty label{font-weight:600;font-size:15px}#cmty input,#cmty select,#cmty textarea{display:block;width:100%;min-height:44px;margin-top:5px;padding:9px 14px;font:inherit;font-weight:400;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--edge);border-radius:8px}#cmty textarea{resize:vertical;min-height:130px}#xcf textarea{min-height:76px}
-#xform{margin-bottom:16px}#xrows{display:grid;gap:8px}.xr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 18px;text-align:left}.xr:hover{border-color:var(--blue)}.xr>b{font-size:17px}.xr>.dim{grid-column:2}.xr>.xn{grid-column:3;grid-row:1/3;white-space:nowrap}.xr>.dq{grid-column:2}.xr:has(.dq)>.xn{grid-row:1/4}#xduo{margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:8px;min-width:0}#xduo[hidden]{display:none}#xduo legend{font-weight:700;padding:0 6px}#xduo p{margin:10px 0 0}.xdg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}#xduo .l1 .ic{width:44px;height:44px;border-radius:8px}.dq{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin:4px 0}.dq>span{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}.dq small{color:var(--dim);font-size:13px}.dq b{font-size:15px}.dq .ic{width:30px;height:30px;border-radius:6px}.dq.big{background:var(--soft);border-radius:8px;padding:14px 16px;margin:12px 0;gap:12px 28px}
+#xform{margin-bottom:16px}.xr.adm{border:2px solid var(--blue);background:var(--me2)}.xr.adm .dim{color:var(--ink)}.src.adb{background:var(--blue);color:#fff;border:0;margin-right:6px}#xpost .adm{display:block;border:2px solid var(--blue);background:var(--me2);border-radius:8px;padding:16px 18px;margin-bottom:20px}#xrows{display:grid;gap:8px}.xr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 18px;text-align:left}.xr:hover{border-color:var(--blue)}.xr>b{font-size:17px}.xr>.dim{grid-column:2}.xr>.xn{grid-column:3;grid-row:1/3;white-space:nowrap}.xr>.dq{grid-column:2}.xr:has(.dq)>.xn{grid-row:1/4}#xduo{margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:8px;min-width:0}#xduo[hidden]{display:none}#xduo legend{font-weight:700;padding:0 6px}#xduo p{margin:10px 0 0}.xdg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}#xduo .l1 .ic{width:44px;height:44px;border-radius:8px}.dq{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;margin:4px 0}.dq>span{display:inline-flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}.dq small{color:var(--dim);font-size:13px}.dq b{font-size:15px}.dq .ic{width:30px;height:30px;border-radius:6px}.dq.big{background:var(--soft);border-radius:8px;padding:14px 16px;margin:12px 0;gap:12px 28px}
 .xt{white-space:pre-wrap;margin:14px 0}.sk .xt{color:var(--ink);margin:3px 0 0}.lk1[aria-pressed=true]{background:var(--on);border-color:var(--blue)}#xpost h2{margin-top:8px;font-size:22px}#xcf{display:grid;gap:12px;margin-top:16px}#xback{margin-bottom:12px}.xe{color:var(--redt);margin:0}.xe:empty{display:none}
 @media(max-width:600px){.xr{grid-template-columns:auto minmax(0,1fr);padding:12px 14px}.xr>.dim,.xr>.dq{grid-column:1/-1}.xdg{grid-template-columns:minmax(0,1fr)}.xr:has(.dq)>.xn{grid-row:auto}.xr>.xn{grid-row:auto}}
 /* 챔피언 정보, 로그인 */
@@ -244,7 +244,7 @@ footer{color:var(--dim);font-size:13px;border-top:1px solid var(--line);margin-t
 <section class="deep" id="deepB" hidden></section>
 </main>
 <dialog id="ld" aria-labelledby="lt"><form id="lf"><h2 id="lt">로그인</h2><div class="seg" id="lmode" role="group" aria-label="로그인 종류"></div><p id="lp" class="dim"></p>
-<label id="lid0">아이디<input id="lid" name="username" maxlength="20" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="영어와 숫자 4~20자"></label>
+<label id="lid0">아이디<input id="lid" name="username" maxlength="14" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="한글, 영어, 숫자 2~14자"></label>
 <label id="lpw0">비밀번호<input id="lpw" name="password" type="password" maxlength="100" autocomplete="current-password" placeholder="8자 이상"></label>
 <label id="lpw2"><span id="lpt">비밀번호 한 번 더</span><input id="lpwb" type="password" maxlength="100" autocomplete="new-password"></label>
 <div id="lpf"><div class="l1"><div id="lpre"></div><label>프로필 챔피언<select id="li"></select></label></div><label>닉네임<input id="ln" maxlength="12" autocomplete="off" placeholder="2~12자, 실명은 쓰지 마세요"></label></div>
@@ -746,6 +746,8 @@ function cmtyRows(){
   return out;
 }
 function ago(t){const m=Math.floor((Date.now()-t)/6e4);return m<1?'방금':m<60?m+'분 전':m<1440?Math.floor(m/60)+'시간 전':m<10080?Math.floor(m/1440)+'일 전':new Date(t).toLocaleDateString('ko-KR')}
+// 관리자 글 강조. 서버가 관리자 표시를 붙여 주는 사이트에서만 켜진다
+let ADM=()=>false;const admTag=u=>ADM(u)?'<span class="src adb">관리자</span>':'';
 const likeBtn=x=>`<button class="plain lk1" data-xl="${esc(x.id)}" aria-pressed="${x.mine}" aria-label="추천 ${x.like}" ${X.ro?'disabled':''}>추천 ${x.like}</button>`;
 const delBtn=(a,t)=>`<button class="lnk" ${a}>${X.del===t?'한 번 더 누르면 삭제':'삭제'}</button>`;
 const stateHtml=w=>X.st==='load'||!X.st?spin(`${w} 불러오는 중…`):`<div class="none">${X.st==='slow'?`아직 ${w} 불러오지 못했어요. 연결되면 자동으로 나와요.`:'DB에 연결하지 못했어요. 잠시 뒤에 새로고침해 주세요.'}</div>`;
@@ -763,10 +765,10 @@ function drawCmty(){
   if(X.st!=='on')$('xrows').innerHTML=stateHtml('글을');
   else{
     const r=all.filter(x=>!X.k||x.k===X.k).sort((a,b)=>X.s==='hot'?b.like-a.like||b.c.length-a.c.length||b.t-a.t:b.t-a.t).slice(0,100);
-    $('xrows').innerHTML=r.length?r.map(x=>`<button class="xr" data-xo="${esc(x.id)}"><span class="src ai">${x.k}</span><b>${esc(x.h)}</b>${duoTag(x)}<span class="dim">${esc(nk(x.u,x.n))}, ${ago(x.t)}</span><span class="dim xn">추천 ${x.like} 댓글 ${x.c.length}</span></button>`).join(''):`<div class="none">${X.k?`${X.k} 글이 아직 없어요.`:'아직 글이 없어요.'}${X.ro?'':' 첫 글을 써보세요.'}</div>`;
+    $('xrows').innerHTML=r.length?r.map(x=>`<button class="xr${ADM(x.u)?' adm':''}" data-xo="${esc(x.id)}"><span class="src ai">${x.k}</span><b>${esc(x.h)}</b>${duoTag(x)}<span class="dim">${admTag(x.u)}${esc(nk(x.u,x.n))}, ${ago(x.t)}</span><span class="dim xn">추천 ${x.like} 댓글 ${x.c.length}</span></button>`).join(''):`<div class="none">${X.k?`${X.k} 글이 아직 없어요.`:'아직 글이 없어요.'}${X.ro?'':' 첫 글을 써보세요.'}</div>`;
   }
   if(p){
-    $('xbody').innerHTML=`<span class="src ai">${p.k}</span><h2>${esc(p.h)}</h2><p>${by(p.u,p.n)} <span class="dim">${ago(p.t)}${p.e?', 수정함':''}</span> ${dmBtn(p.u)}</p>${duoTag(p,'big')}<p class="xt">${esc(p.b)}</p><div class="row">${likeBtn(p)}${LG()&&p.u===X.me?`<button class="lnk" data-xe="${esc(p.id)}">수정</button>`:''}${LG()&&(p.u===X.me||X.own)?delBtn(`data-xd="${esc(p.u)},${esc(p.id)}"`,p.id):''}</div>`;
+    $('xbody').classList.toggle('adm',ADM(p.u));$('xbody').innerHTML=`<span class="src ai">${p.k}</span><h2>${esc(p.h)}</h2><p>${admTag(p.u)}${by(p.u,p.n)} <span class="dim">${ago(p.t)}${p.e?', 수정함':''}</span> ${dmBtn(p.u)}</p>${duoTag(p,'big')}<p class="xt">${esc(p.b)}</p><div class="row">${likeBtn(p)}${LG()&&p.u===X.me?`<button class="lnk" data-xe="${esc(p.id)}">수정</button>`:''}${LG()&&(p.u===X.me||X.own)?delBtn(`data-xd="${esc(p.u)},${esc(p.id)}"`,p.id):''}</div>`;
     $('xcs').innerHTML=`<h3>댓글 ${p.c.length}</h3>`+(p.c.length?p.c.map(c=>`<div class="sk">${by(c.u,c.n)} <span class="dim">${ago(c.t)}</span> ${dmBtn(c.u)} ${LG()&&(c.u===X.me||X.own)?delBtn(`data-xc="${esc(c.u)},${esc(c.id)}"`,c.id):''}<p class="xt">${esc(c.b)}</p></div>`).join(''):'<p class="dim">아직 댓글이 없어요.</p>');
     $('xcf').classList.toggle('off',X.ro);
   }
@@ -869,6 +871,7 @@ function drawCC(){
 }
 // ===== 로그인: 아이디와 비밀번호. 확인은 서버가 하고, 로그인 표시는 화면 코드가 못 읽는 쿠키에 둔다 =====
 let AM='in';
+ADM=u=>X.d.prof[u]?.a===1;
 function drawMe(){
   const b=$('lg'),on=LG();b.hidden=X.st==='off';b.innerHTML=on?`${face(X.me)}<span>${esc(nk(X.me))}</span>`:'로그인';b.setAttribute('aria-label',on?`내 프로필, ${nk(X.me)}`:'로그인');b.classList.toggle('on',on);b.disabled=X.st!=='on';
 }
@@ -876,7 +879,7 @@ function authDraw(){
   const m=AM,up=m==='up',me=m==='me',q=m==='bye',fst=m==='first';
   $('lt').textContent=up?'회원가입':me?'내 프로필':q?'회원 탈퇴':fst?'새 비밀번호 정하기':'로그인';$('lmode').hidden=me||q||fst;$('lmode').innerHTML=[['in','로그인'],['up','회원가입']].map(([k,t])=>`<button type="button" data-am="${k}" aria-pressed="${m===k}">${t}</button>`).join('');
   $('lid0').hidden=me||q||fst;$('lpw0').hidden=me||fst;$('lpw2').hidden=!(up||fst);$('lpt').textContent=fst?'새 비밀번호':'비밀번호 한 번 더';$('lpf').hidden=!(up||me);$('lp').textContent=up?'비밀번호 찾기가 없으니 꼭 기억해 두세요. 다른 사이트와 같은 비밀번호는 쓰지 마세요.':fst?'처음 로그인이에요. 앞으로 쓸 비밀번호를 8글자 이상으로 정해 주세요. admin은 이제 쓸 수 없어요.':q?'쓴 글, 댓글, 코멘트, 대화가 모두 지워지고 되돌릴 수 없어요. 비밀번호를 넣어 주세요.':'';$('lp').hidden=!$('lp').textContent;
-  $('lid').required=!me&&!q;$('lpw').required=!me;$('lpwb').required=up||fst;$('ln').required=up||me;$('lpw').autocomplete=up?'new-password':'current-password';
+  $('lid').maxLength=up?14:20;$('lid').placeholder=up?'한글, 영어, 숫자 2~14자':'가입할 때 정한 아이디';$('lid').required=!me&&!q;$('lpw').required=!me;$('lpwb').required=up||fst;$('ln').required=up||me;$('lpw').autocomplete=up?'new-password':'current-password';
   $('lsave').textContent=up?'가입하기':me?'저장':q?'탈퇴하기':fst?'정하고 로그인':'로그인';$('lout').hidden=!me;$('lbye').hidden=!me||X.own;$('lerr').textContent='';
 }
 function loginOpen(){
@@ -893,7 +896,7 @@ $('lf').addEventListener('submit',async e=>{
     if(Object.entries(X.d.prof).some(([u,p])=>u!==X.me&&k(p?.n)===k(n)))return er('이미 다른 사람이 쓰는 닉네임이에요.');
   }
   if(AM==='up'){
-    if(!/^[A-Za-z0-9_]{4,20}$/.test(id))return er('아이디는 영어와 숫자로 4~20글자로 써주세요.');
+    const id2=id.normalize('NFC');if(id2.length>14||k(id2).length<2||!/^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_ ]+$/.test(id2))return er('아이디는 한글, 영어, 숫자로 2~14글자로 써주세요. 띄어쓰기도 돼요.');
     if(pw.length<8)return er('비밀번호는 8글자 이상으로 써주세요.');
     if(pw!==$('lpwb').value)return er('두 비밀번호가 달라요.');
   }
@@ -919,7 +922,7 @@ function drawAdmin(){
   $('admin').hidden=PG!=='admin';if(PG!=='admin')return;
   if(!X.own||!LG()){$('aout').innerHTML='<div class="none">관리자만 볼 수 있어요.</div>';$('atop').hidden=true;return}
   $('atop').hidden=false;$('aerr').textContent=AF;if(!AU){$('aout').innerHTML=AF?'':spin('회원을 불러오는 중…');if(!AL&&!AF)admGo('/api/admin');return}
-  const q=AQ.trim().toLowerCase(),r=AU.filter(x=>!q||(x.n||'').toLowerCase().includes(q)||x.login.includes(q)),bad=r.filter(x=>x.banned||x.cnt),rest=r.filter(x=>!x.banned&&!x.cnt);
+  const q=AQ.trim().toLowerCase(),r=AU.filter(x=>!q||(x.n||'').toLowerCase().includes(q)||x.login.includes(q.replace(/\s/g,''))),bad=r.filter(x=>x.banned||x.cnt),rest=r.filter(x=>!x.banned&&!x.cnt);
   const row=x=>`<div class="ar">${Object.hasOwn(C,x.ic)?ic(x.ic):''}<div><b>${esc(x.n||'이름 없음')}</b> <small>${esc(x.login)}</small>${x.banned?'<span class="tag">정지됨</span>':''}${x.cnt?`<span class="tag t2">신고 ${x.cnt}번</span>`:''}${x.why?.length?`<p class="dim">${x.why.map(esc).join(', ')}</p>`:''}</div>${x.banned||x.cnt?`<button class="plain" data-unban="${esc(x.id)}">${x.banned?'정지 해제':'신고 해제'}</button>`:''}${x.banned?'':`<button class="plain dan" data-ban="${esc(x.id)}">${AC==='b'+x.id?'한 번 더':'바로 정지'}</button>`}</div>`;
   $('aout').innerHTML=`<h3>신고되거나 정지된 회원 ${bad.length}</h3>${bad.map(row).join('')||'<p class="dim">지금은 없어요.</p>'}<h3>다른 회원 ${rest.length}</h3>${rest.slice(0,100).map(row).join('')||'<p class="dim">없어요.</p>'}${rest.length>100?'<p class="dim">100명까지만 보여요. 나머지는 위에서 찾아 주세요.</p>':''}`;
 }
