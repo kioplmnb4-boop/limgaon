@@ -1,36 +1,38 @@
 # 롤 맞라인 도우미 (Render용)
 
+상성, 티어, 카운터, 템트리에 더해 회원가입, 로그인, 커뮤니티, 코멘트, 1대1 대화, 회원 신고, 관리자 모드, AI 설명이 들어 있어요.
+
 ## 1. GitHub에 올리기
-1. zip 파일의 압축을 풀어요.
-2. github.com에서 `New repository`를 눌러 저장소를 만들어요. `Private`으로 해도 돼요.
-3. `uploading an existing file`을 누르고, **폴더 안에 있는 파일들을 전부** 끌어다 놓아요. 폴더째로 넣으면 안 돼요. `server.js`가 저장소 첫 화면에 바로 보여야 해요.
-4. `Commit changes`를 눌러요.
+`lol-lane-helper` 폴더 안의 파일을 모두 새 파일로 바꿔 올려요. `store.js`는 새로 생긴 파일이라 꼭 같이 올려야 해요.
 
-## 2. Render에 올리기
-1. render.com에 GitHub 계정으로 로그인해요.
-2. `New` > `Web Service`를 누르고 방금 만든 저장소를 골라요.
-3. 이렇게 넣어요.
-   - Language: `Node`
-   - Build Command: `npm install`
-   - Start Command: `node server.js`
-   - Instance Type: `Free`
-4. 배포 버튼을 눌러요. 끝나면 `https://이름.onrender.com` 주소가 나와요.
+## 2. Render 설정
+- Language: `Node`
+- Root Directory: `lol-lane-helper` (파일이 저장소 첫 화면에 바로 있으면 비워 두세요)
+- Build Command: `npm install`
+- Start Command: `node server.js`
 
-`Static Site`로 만들면 OP.GG 자료를 못 받아요. 꼭 `Web Service`로 만드세요.
+## 3. Environment에 넣을 값
+| 이름 | 값 | 꼭 필요한가요 |
+|---|---|---|
+| `DATABASE_URL` | Postgres 연결 주소 | 로그인과 커뮤니티를 쓰려면 필요해요 |
+| `ANTHROPIC_API_KEY` | Claude Console에서 만든 키 | AI 설명을 쓰려면 필요해요 |
+| `ADMIN_PW` | 관리자 비밀번호 (8글자 이상) | 안 넣어도 돼요. 넣으면 서버가 켜질 때 관리자 비밀번호가 이 값으로 바뀌어요. 잊었을 때 쓰세요 |
+| `AI_PER_PERSON` | 한 사람이 하루에 쓸 AI 횟수 | 안 넣으면 10 |
+| `AI_PER_DAY` | 모두 합쳐 하루에 쓸 AI 횟수 | 안 넣으면 200 |
 
-## 3. AI 설명 켜기 (안 해도 돼요)
-Render의 `Environment`에 아래 값을 넣어요. **열쇠를 GitHub 파일에 적지 마세요.**
+**비밀번호가 들어 있는 `DATABASE_URL`과 API 키는 GitHub 파일에 적지 마세요.** 표는 서버가 처음 켜질 때 알아서 만들어요.
 
-| 이름 | 값 |
-|---|---|
-| `ANTHROPIC_API_KEY` | Claude Console에서 만든 열쇠 |
-| `AI_PER_PERSON` | 한 사람이 하루에 쓸 횟수 (안 넣으면 10) |
-| `AI_PER_DAY` | 모두 합쳐 하루에 쓸 횟수 (안 넣으면 200) |
+## 관리자
+- 아이디 `admin`, 비밀번호 `admin`으로 로그인하면 바로 새 비밀번호를 정하게 돼요. **배포하자마자 가장 먼저 하세요.** 먼저 하는 사람이 관리자가 돼요.
+- 로그인하면 메뉴에 `관리자`가 생겨요. 신고 해제, 정지 해제, 바로 정지를 할 수 있어요.
+- 서로 다른 회원 2명이 신고하면 자동으로 정지돼요. 숫자는 `store.js`의 `BAN_AT`에서 바꿀 수 있어요.
+- 정지되면 로그인할 수 없고 글, 댓글, 코멘트가 숨겨져요. 풀면 다시 보여요.
 
-횟수는 서버가 다시 켜지면 0부터 다시 세요. Claude Console에서 월 사용 한도도 같이 정해 두세요.
+## 알아둘 점
+- 비밀번호는 되돌릴 수 없게 바꿔서(scrypt) 저장해요. 그래서 관리자도 볼 수 없고, 비밀번호 찾기도 없어요.
+- 커뮤니티 글과 댓글은 로그인한 사람에게만 보내요. 챔피언 코멘트와 닉네임은 누구나 볼 수 있어요.
+- 1대1 대화는 암호로 저장해요. 다만 푸는 열쇠도 같은 DB에 있어서, DB를 열 수 있는 사람은 마음먹으면 볼 수 있어요.
+- 탈퇴하면 그 사람의 글, 댓글, 코멘트, 대화가 모두 지워져요.
+- 서버를 두 대 이상으로 늘리면 실시간 소식이 서로 전달되지 않아요. 한 대로 쓰세요.
 
-## 없는 기능
-로그인, 커뮤니티, 챔피언 코멘트, 1대1 대화는 빠져 있어요. 데이터베이스와 로그인을 따로 만들어야 해요.
-
-## 출처
 승률은 OP.GG, 챔피언과 아이템 정보는 Riot Games Data Dragon이에요. OP.GG나 Riot Games의 공식 사이트가 아니에요.

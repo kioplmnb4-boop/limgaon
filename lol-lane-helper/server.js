@@ -1,6 +1,7 @@
-// 롤 맞라인 도우미 서버. 따로 설치할 것 없이 Node 20 이상에서 "node server.js"로 켜져요.
-// 하는 일: 1) 페이지 보여주기  2) OP.GG 자료를 대신 받아서 저장해 두기  3) AI 설명(열쇠가 있을 때만)
-const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
+// 롤 맞라인 도우미 서버. Node 20 이상에서 "npm install" 다음 "node server.js"로 켜져요.
+// 하는 일: 1) 페이지 보여주기  2) OP.GG 자료를 대신 받아서 저장해 두기  3) AI 설명(ANTHROPIC_API_KEY가 있을 때)
+//         4) 회원가입, 로그인, 커뮤니티, 1대1 대화(DATABASE_URL이 있을 때. 저장은 store.js)
+const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib'), DB = require('./store');
 const PORT = process.env.PORT || 3000;
 const OPGG = process.env.OPGG_URL || 'https://mcp-api.op.gg/mcp';
 const AI_URL = process.env.AI_URL || 'https://api.anthropic.com/v1/messages';
@@ -102,28 +103,71 @@ async function aiTip({ a, b, r }, who) {
   } catch (e) { used[who]--; total--; throw Object.assign(e, { say: 'AI 설명을 받지 못했어요. 잠시 뒤에 다시 눌러 주세요.' }); }
 }
 
+// ---------- 실시간 소식 (새 글과 메시지를 열려 있는 화면에 바로 보낸다) ----------
+const live = new Set();
+const say = (c, o) => { try { c.res.write(`data: ${JSON.stringify(o)}\n\n`); } catch {} };
+const spread = (o, lock) => { for (const c of live) if (!lock || c.uid) say(c, o); };
+const changed = x => spread({ doc: x }, DB.LOCK.includes(x.k));
+setInterval(() => { for (const c of live) try { c.res.write(': \n\n'); } catch {} }, 25000).unref();
+
 // ---------- 서버 ----------
 const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
-const body = req => new Promise((ok, no) => { let s = ''; req.on('data', d => { s += d; if (s.length > 4000) { no(Object.assign(new Error('big'), { bad: true })); req.destroy(); } }); req.on('end', () => { try { const j = JSON.parse(s); j && typeof j === 'object' ? ok(j) : no(Object.assign(new Error('json'), { bad: true })); } catch { no(Object.assign(new Error('json'), { bad: true })); } }); req.on('error', no); });
+const slowHits = new Map(); setInterval(() => slowHits.clear(), 6e5).unref();
+const body = (req, max) => new Promise((ok, no) => { const a = []; let n = 0; const bad = () => no(Object.assign(new Error('body'), { bad: true })); req.on('data', d => { n += d.length; if (n > max) { bad(); req.destroy(); } else a.push(d); }); req.on('end', () => { try { const j = JSON.parse(Buffer.concat(a).toString('utf8')); j && typeof j === 'object' ? ok(j) : bad(); } catch { bad(); } }); req.on('error', no); });
+const tokenOf = req => /(?:^|;\s*)lol_s=([\w-]{43})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
+const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'" };
 http.createServer(async (req, res) => {
-  const p = req.url.split('?')[0], gz = /gzip/.test(req.headers['accept-encoding'] || '');
-  const send = (c, o) => { let b = Buffer.from(JSON.stringify(o)); const h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }; if (gz && b.length > 1000) { b = zlib.gzipSync(b); h['Content-Encoding'] = 'gzip'; } res.writeHead(c, h); res.end(b); };
+  const p = req.url.split('?')[0], gz = /gzip/.test(req.headers['accept-encoding'] || ''), https = req.headers['x-forwarded-proto'] === 'https';
+  const cookie = (t, age) => `lol_s=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}`;
+  const send = (c, o, h = {}) => { let b = Buffer.from(JSON.stringify(o)); h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SAFE, ...h }; if (gz && b.length > 1000) { b = zlib.gzipSync(b); h['Content-Encoding'] = 'gzip'; } res.writeHead(c, h); res.end(b); };
   try {
+    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim().slice(0, 60);
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (p === '/healthz') return send(200, { ok: true });
-      if (p === '/api/config') return send(200, { ai: !!KEY });
+      if (p === '/api/config') { let db = false, u = null; try { db = await DB.open(); if (db) u = await DB.who(tokenOf(req)); } catch {} return send(200, { ai: !!KEY, db, wantDb: DB.on, me: u?.id || null, own: !!u?.own }); }
+      if (p === '/api/all' && DB.on) return send(200, await DB.all(await DB.who(tokenOf(req))));
+      if (p === '/api/live' && DB.on) {
+        if (live.size >= 500) return send(503, { error: '접속한 사람이 너무 많아요.' });
+        const u = await DB.who(tokenOf(req)), c = { res, uid: u?.id, token: tokenOf(req) };
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no', ...SAFE }); res.on('close', () => live.delete(c)); res.on('error', () => live.delete(c)); if (res.destroyed) return; live.add(c); say(c, { hi: 1 }); return;
+      }
       const f = p === '/' ? 'index.html' : p.slice(1), x = Object.hasOwn(FILES, f) && FILES[f]; if (!x) return send(404, { error: '없는 주소예요.' });
-      const z = gz && x.z; res.writeHead(200, { 'Content-Type': TYPES[f], 'Cache-Control': f.endsWith('.webp') ? 'public, max-age=86400' : 'no-cache', 'X-Content-Type-Options': 'nosniff', Vary: 'Accept-Encoding', ...(z ? { 'Content-Encoding': 'gzip' } : {}) }); return res.end(req.method === 'HEAD' ? undefined : z || x.b);
+      const z = gz && x.z; res.writeHead(200, { 'Content-Type': TYPES[f], 'Cache-Control': f.endsWith('.webp') ? 'public, max-age=86400' : 'no-cache', Vary: 'Accept-Encoding', ...SAFE, ...(z ? { 'Content-Encoding': 'gzip' } : {}) }); return res.end(req.method === 'HEAD' ? undefined : z || x.b);
     }
     if (req.method !== 'POST') return send(405, { error: '쓸 수 없는 방식이에요.' });
-    const who = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim().slice(0, 60), n = (hits.get(who) || 0) + 1; hits.set(who, n);
-    if (n > 90) return send(429, { error: '요청이 너무 많아요. 1분 뒤에 다시 해 주세요.' });
-    const b = await body(req);
+    // 다른 사이트가 이용자 몰래 요청을 보내지 못하게 한다
+    let from = req.headers.origin; try { from = from && new URL(from).host; } catch { from = 'x'; }
+    if (from && from !== req.headers.host || !/^application\/json/.test(req.headers['content-type'] || '')) return send(403, { error: '이 사이트에서만 쓸 수 있어요.' });
+    const n = (hits.get(ip) || 0) + 1; hits.set(ip, n); if (n > 240) return send(429, { error: '요청이 너무 많아요. 1분 뒤에 다시 해 주세요.' });
+    const b = await body(req, p === '/api/doc' ? 1500000 : 6000);
     if (p === '/api/opgg') return send(200, { text: await opgg(b.tool, b.input) });
-    if (p === '/api/ai') return send(200, { text: await aiTip(b, who) });
+    if (p === '/api/ai') return send(200, { text: await aiTip(b, ip) });
+    if (!DB.on) return send(404, { error: '없는 주소예요.' });
+    if (p === '/api/signup' || p === '/api/login') {
+      const k = p + ip, m = (slowHits.get(k) || 0) + 1; slowHits.set(k, m); if (m > (p === '/api/signup' ? 10 : 30)) return send(429, { error: '너무 많이 시도했어요. 10분 뒤에 다시 해주세요.' });
+      const { token, change, ...r } = p === '/api/signup' ? await DB.signup(b, CH) : await DB.login(b); if (change) changed(change);
+      return send(200, r, { 'Set-Cookie': cookie(token, 2592000) });
+    }
+    const t = tokenOf(req), bye = f => { for (const c of live) if (f(c)) { live.delete(c); c.res.end(); } };
+    if (p === '/api/logout') { await DB.logout(t); if (t) bye(c => c.token === t); return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); }
+    const u = await DB.who(t); if (!u) return send(401, { error: '로그인이 풀렸어요. 다시 로그인해 주세요.' });
+    if (p === '/api/leave') { await DB.leave(u.id, b.pw); bye(c => c.uid === u.id); spread({ gone: u.id }); return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); }
+    if (p === '/api/report') { const r = await DB.report(u, String(b.uid || ''), b.why); if (r.ban) { bye(c => c.uid === b.uid); spread({ gone: b.uid }); } return send(200, r); }
+    if (p === '/api/admin' || p === '/api/ban' || p === '/api/unban') {
+      if (!u.own) return send(403, { error: '관리자만 쓸 수 있어요.' }); const id = String(b.uid || '');
+      if (p === '/api/ban') { await DB.ban(id); bye(c => c.uid === id); spread({ gone: id }); } else if (p === '/api/unban') { await DB.unban(id); spread({ hi: 1 }); }
+      return send(200, { users: await DB.members() });
+    }
+    if (p === '/api/room') { if (!['dm', 'dmx'].includes(b.topic) || JSON.stringify(b.data ?? null).length > 4096) return send(400, { error: '요청이 잘못됐어요.' }); spread({ room: { topic: b.topic, data: b.data, by: u.id, tab: String(b.tab || '').slice(0, 40) } }, true); return send(200, { ok: true }); }
+    if (p === '/api/doc') {
+      const m = /^(posts|cmts|likes|ccmts|prof|dm|chat)\/(u[0-9a-f]{18})$/.exec(b.path || ''); if (!m) return send(400, { error: '요청이 잘못됐어요.' });
+      if (b.op === 'get') return send(200, await DB.get(u, m[1], m[2]));
+      const r = await DB.set(u, m[1], m[2], { data: b.data, rev: +b.rev || 0, merge: b.op === 'merge' && m[1] === 'chat' }, CH); if (m[1] !== 'chat') changed({ k: m[1], id: m[2], ...r });
+      return send(200, { rev: r.rev });
+    }
     send(404, { error: '없는 주소예요.' });
   } catch (e) {
     if (!e.bad && !e.say) console.error(e.message);
-    if (!res.headersSent && !res.destroyed) send(e.bad ? 400 : e.say ? 503 : 502, { error: e.bad ? '요청이 잘못됐어요.' : e.say || 'OP.GG에서 자료를 받지 못했어요.' });
+    if (!res.headersSent && !res.destroyed) send(e.http || (e.bad ? 400 : e.say ? 503 : 502), { error: e.bad ? '요청이 잘못됐어요.' : e.say || (p === '/api/opgg' ? 'OP.GG에서 자료를 받지 못했어요.' : '잠시 문제가 생겼어요. 조금 뒤에 다시 해주세요.') });
   }
-}).listen(PORT, '0.0.0.0', () => console.log(`켜졌어요. 포트 ${PORT}, AI ${KEY ? '켜짐' : '꺼짐'}`));
+}).listen(PORT, '0.0.0.0', () => { console.log(`켜졌어요. 포트 ${PORT}, AI ${KEY ? '켜짐' : '꺼짐'}, DB ${DB.on ? '켜짐' : '꺼짐'}`); DB.open().catch(() => {}); });
