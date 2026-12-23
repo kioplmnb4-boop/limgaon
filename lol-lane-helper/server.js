@@ -85,6 +85,8 @@ setInterval(() => { for (const c of live) try { c.res.write(': \n\n'); } catch {
 const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
 const slowHits = new Map(); setInterval(() => slowHits.clear(), 6e5).unref();
 const body = (req, max) => new Promise((ok, no) => { const a = []; let n = 0; const bad = () => no(Object.assign(new Error('body'), { bad: true })); req.on('data', d => { n += d.length; if (n > max) { bad(); req.destroy(); } else a.push(d); }); req.on('end', () => { try { const j = JSON.parse(Buffer.concat(a).toString('utf8')); j && typeof j === 'object' ? ok(j) : bad(); } catch { bad(); } }); req.on('error', no); });
+const raw = (req, max) => new Promise((ok, no) => { const a = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { no(Object.assign(new Error('big'), { http: 413, say: '사진은 한 장에 10MB까지 올릴 수 있어요.' })); req.pause(); } else a.push(d); }); req.on('end', () => ok(Buffer.concat(a))); req.on('error', no); });
+let ups = 0;
 const tokenOf = req => /(?:^|;\s*)lol_s=([\w-]{43})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'" };
 http.createServer(async (req, res) => {
@@ -102,14 +104,25 @@ http.createServer(async (req, res) => {
         const u = await DB.who(tokenOf(req)), c = { res, uid: u?.id, token: tokenOf(req) };
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no', ...SAFE }); res.on('close', () => live.delete(c)); res.on('error', () => live.delete(c)); if (res.destroyed) return; live.add(c); say(c, { hi: 1 }); return;
       }
+      if (p.startsWith('/api/file/') && DB.on) {
+        if (!await DB.who(tokenOf(req))) return send(401, { error: '로그인이 필요해요.' }); const x = await DB.getFile(p.slice(10)); if (!x) return send(404, { error: '없는 사진이에요.' });
+        res.writeHead(200, { ...SAFE, 'Content-Type': x.type === 'bin' ? 'application/octet-stream' : x.type, 'Content-Length': x.data.length, 'Cache-Control': 'private, max-age=86400, immutable', 'Content-Security-Policy': "default-src 'none'; sandbox" }); return res.end(req.method === 'HEAD' ? undefined : x.data);
+      }
       const f = p === '/' ? 'index.html' : p.slice(1), x = Object.hasOwn(FILES, f) && FILES[f]; if (!x) return send(404, { error: '없는 주소예요.' });
       const z = gz && x.z; res.writeHead(200, { 'Content-Type': TYPES[f], 'Cache-Control': f.endsWith('.webp') ? 'public, max-age=86400' : 'no-cache', Vary: 'Accept-Encoding', ...SAFE, ...(z ? { 'Content-Encoding': 'gzip' } : {}) }); return res.end(req.method === 'HEAD' ? undefined : z || x.b);
     }
     if (req.method !== 'POST') return send(405, { error: '쓸 수 없는 방식이에요.' });
     // 다른 사이트가 이용자 몰래 요청을 보내지 못하게 한다
     let from = req.headers.origin; try { from = from && new URL(from).host; } catch { from = 'x'; }
-    if (from && from !== req.headers.host || !/^application\/json/.test(req.headers['content-type'] || '')) return send(403, { error: '이 사이트에서만 쓸 수 있어요.' });
+    if (from && from !== req.headers.host || !(p === '/api/file' ? /^application\/octet-stream/ : /^application\/json/).test(req.headers['content-type'] || '')) return send(403, { error: '이 사이트에서만 쓸 수 있어요.' });
     const n = (hits.get(ip) || 0) + 1; hits.set(ip, n); if (n > 240) return send(429, { error: '요청이 너무 많아요. 1분 뒤에 다시 해 주세요.' });
+    if (p === '/api/file' && DB.on) {
+      const u = await DB.who(tokenOf(req)); if (!u) return send(401, { error: '로그인이 풀렸어요. 다시 로그인해 주세요.' });
+      const k = 'file' + u.id, m = (slowHits.get(k) || 0) + 1; slowHits.set(k, m); if (m > 60) return send(429, { error: '사진을 너무 많이 올렸어요. 10분 뒤에 다시 해주세요.' });
+      if (+req.headers['content-length'] > DB.FMAX) return send(413, { error: '사진은 한 장에 10MB까지 올릴 수 있어요.' }, { Connection: 'close' });
+      if (ups >= 6) return send(503, { error: '지금 사진을 올리는 사람이 많아요. 잠시 뒤에 다시 해주세요.' }, { Connection: 'close' });
+      ups++; try { return send(200, { id: await DB.putFile(u.id, await raw(req, DB.FMAX), req.url.endsWith('?dm=1')) }); } finally { ups--; }
+    }
     const b = await body(req, p === '/api/doc' ? 1500000 : 6000);
     if (p === '/api/opgg') return send(200, { text: await opgg(b.tool, b.input) });
     if (!DB.on) return send(404, { error: '없는 주소예요.' });

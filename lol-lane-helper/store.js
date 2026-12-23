@@ -22,6 +22,7 @@ function open() {
       CREATE TABLE IF NOT EXISTS users(id text PRIMARY KEY, login text UNIQUE NOT NULL, pass text NOT NULL, nick text UNIQUE NOT NULL, made timestamptz NOT NULL DEFAULT now());
       CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY, uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE, ends timestamptz NOT NULL);
       CREATE TABLE IF NOT EXISTS docs(col text NOT NULL, uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE, data jsonb NOT NULL, rev bigint NOT NULL DEFAULT 1, PRIMARY KEY(col, uid));
+      CREATE TABLE IF NOT EXISTS files(id text PRIMARY KEY, uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE, type text NOT NULL, size int NOT NULL, data bytea NOT NULL, used boolean NOT NULL DEFAULT false, made timestamptz NOT NULL DEFAULT now());
       ALTER TABLE users ADD COLUMN IF NOT EXISTS admin boolean NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS fresh boolean NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS banned timestamptz;
@@ -119,14 +120,28 @@ async function members() {
 
 // ---------- 글, 댓글, 대화 ----------
 const OPEN = ['likes', 'ccmts', 'prof'], LOCK = ['posts', 'cmts', 'dm'], COLS = [...OPEN, ...LOCK];   // LOCK은 로그인한 사람만 읽는다
+// 사진: DB에 둔다. 무료 DB가 가득 차지 않게 한 장, 한 사람, 전체 크기를 정해 둔다
+const FMAX = 10 * 1048576 + 64, FUSER = 100 * 1048576, FALL = 380 * 1048576, FID = /^[0-9a-f]{32}$/;
+const pics = v => { const f = arr(v, 4).filter(g => g && FID.test(g.i) && g.w > 0 && g.h > 0 && g.w <= 20000 && g.h <= 20000).map(g => ({ i: String(g.i), w: Math.round(g.w), h: Math.round(g.h) })); return f.length ? { f } : {}; };
+const picIds = d => new Set(arr(d?.items, 400).flatMap(x => Array.isArray(x?.f) ? x.f.map(g => g.i) : x?.f ? [x.f] : []));
+function sniff(b) { const s = b.toString('latin1', 0, 12); return s.startsWith('GIF8') ? 'image/gif' : s.startsWith('\x89PNG') ? 'image/png' : s.startsWith('\xff\xd8\xff') ? 'image/jpeg' : s.startsWith('RIFF') && s.slice(8) === 'WEBP' ? 'image/webp' : ''; }
+async function putFile(uid, b, dm) {
+  const type = dm ? 'bin' : sniff(b); if (!type || b.length < 20) throw fail(400, '사진이나 GIF만 올릴 수 있어요.');
+  await pool.query(`DELETE FROM files WHERE NOT used AND made<now()-interval '2 hours'`);
+  const s = (await pool.query('SELECT coalesce(sum(size),0)::bigint AS a, coalesce(sum(size) FILTER (WHERE uid=$1),0)::bigint AS u FROM files', [uid])).rows[0];
+  if (+s.u + b.length > FUSER) throw fail(400, '한 사람이 올릴 수 있는 사진은 모두 합쳐 100MB까지예요. 예전 사진을 지워 주세요.');
+  if (+s.a + b.length > FALL) throw fail(400, '사이트의 사진 저장 공간이 가득 찼어요. 관리자에게 알려 주세요.');
+  const id = crypto.randomBytes(16).toString('hex'); await pool.query('INSERT INTO files(id,uid,type,size,data) VALUES($1,$2,$3,$4,$5)', [id, uid, type, b.length, b]); return id;
+}
+async function getFile(id) { return FID.test(id) ? (await pool.query('SELECT f.type,f.data FROM files f JOIN users u ON u.id=f.uid WHERE f.id=$1 AND u.banned IS NULL', [id])).rows[0] : null; }
 const ROLE = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUP'];
 // 보낸 값에서 아는 항목만 골라 담는다
 function clean(col, d, champs, admin) {
   const a = (n, f) => ({ items: arr(d.items, n).filter(x => x && typeof x === 'object' && str(x.id ?? x.i, 40)).map(f) });
-  if (col === 'posts') return a(40, x => ({ id: str(x.id, 40), t: num(x.t), ...(x.e ? { e: num(x.e) } : {}), k: str(x.k, 4), h: str(x.h, 60), b: str(x.b, 1500), n: str(x.n, 12), ...(x.q && ROLE.includes(x.q.m) && (x.q.w === 'ANY' || ROLE.includes(x.q.w)) && Object.hasOwn(champs, x.q.c) ? { q: { m: x.q.m, w: x.q.w, c: x.q.c, g: str(x.q.g, 22) } } : {}) }));
-  if (col === 'cmts') return a(150, x => ({ id: str(x.id, 40), p: str(x.p, 40), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12) }));
+  if (col === 'posts') return a(40, x => ({ id: str(x.id, 40), t: num(x.t), ...(x.e ? { e: num(x.e) } : {}), k: str(x.k, 4), h: str(x.h, 60), b: str(x.b, 1500), n: str(x.n, 12), ...pics(x.f), ...(x.q && ROLE.includes(x.q.m) && (x.q.w === 'ANY' || ROLE.includes(x.q.w)) && Object.hasOwn(champs, x.q.c) ? { q: { m: x.q.m, w: x.q.w, c: x.q.c, g: str(x.q.g, 22) } } : {}) }));
+  if (col === 'cmts') return a(150, x => ({ id: str(x.id, 40), p: str(x.p, 40), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12), ...pics(x.f) }));
   if (col === 'ccmts') return a(300, x => ({ id: str(x.id, 40), c: str(x.c, 30), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12) }));
-  if (col === 'dm') return a(400, x => ({ i: str(x.i, 40), t: num(x.t), k: str(x.k, 40), v: str(x.v, 40), c: str(x.c, 3000) }));
+  if (col === 'dm') return a(400, x => ({ i: str(x.i, 40), t: num(x.t), k: str(x.k, 40), v: str(x.v, 40), c: str(x.c, 3000), ...(FID.test(x.f) ? { f: String(x.f) } : {}) }));
   if (col === 'likes') return { ids: arr(d.ids, 400).map(x => str(x, 40)).filter(Boolean) };
   if (col === 'prof') { const pk = str(d.pk, 120); return { n: nickCheck(d.n, admin), ic: Object.hasOwn(champs, d.ic) ? d.ic : 'Jinx', t: num(d.t), ...(admin ? { a: 1 } : {}), ...(/^[\w-]{40,50}\.[\w-]{40,50}$/.test(pk) ? { pk } : {}) }; }
   // chat: 나만 읽는 대화 열쇠와 읽음, 차단 표시
@@ -159,8 +174,10 @@ async function set(user, col, uid, { data, rev, merge }, champs) {
     d = clean(col, d, champs, user.own);
     if (col === 'prof') await c.query('UPDATE users SET nick=$1 WHERE id=$2', [nickKey(d.n), uid]);
     await c.query('INSERT INTO docs(col,uid,data,rev) VALUES($1,$2,$3,$4) ON CONFLICT(col,uid) DO UPDATE SET data=$3, rev=$4', [col, uid, d, now + 1]);
+    // 글에서 빠진 사진은 지우고, 쓰인 사진은 남긴다
+    if (LOCK.includes(col)) { const a = picIds(old?.data), z = picIds(d), del = [...a].filter(i => !z.has(i)), add = [...z].filter(i => !a.has(i)); if (del.length) await c.query('DELETE FROM files WHERE uid=$1 AND id=ANY($2)', [uid, del]); if (add.length) await c.query('UPDATE files SET used=true WHERE uid=$1 AND id=ANY($2)', [uid, add]); }
     await c.query('COMMIT'); return { data: d, rev: now + 1 };
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); if (e.code === '23505') throw fail(409, '이미 다른 사람이 쓰는 닉네임이에요.'); throw e; }
   finally { c.release(); }
 }
-module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, members, OPEN, LOCK };
+module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, members, putFile, getFile, FMAX, OPEN, LOCK };
