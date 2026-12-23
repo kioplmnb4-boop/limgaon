@@ -170,7 +170,7 @@ main{display:grid;gap:16px}
 @media(max-width:1100px) and (min-width:701px){body:not(.menu-open) #nav .nb{position:absolute;right:2px;top:2px;min-width:18px;height:18px;font-size:12px;padding:0 4px}}
 @media(max-width:820px){#dmbox{grid-template-columns:minmax(0,1fr);height:calc(100dvh - 110px)}#dmbox:not(.op) #dmr,#dmbox.op #dml{display:none}#dmback{display:block}#dmr{padding:12px}}
 .ec{display:block;margin-top:4px;font-size:13px;color:var(--dim)}.pmu{order:1}.pmu .cr{grid-template-columns:minmax(6em,auto) 62px 96px 84px 1fr}@media(max-width:480px){.pmu .cr{grid-template-columns:minmax(0,1.3fr) 58px 78px 66px;gap:6px 8px}}
-.tl5{display:grid;grid-template-columns:44px minmax(0,1fr) 84px minmax(0,1fr) 72px;gap:8px 12px;align-items:center;border-top:1px solid var(--line);padding:8px 0;font-variant-numeric:tabular-nums}.tl5>b:nth-child(3){text-align:center}.tl5 small{text-align:right;color:var(--dim)}.nt{display:flex;flex-wrap:wrap;gap:6px;align-items:center}#team h4{margin:20px 0 8px}.nt .tag{margin:0}@media(max-width:480px){.tl5{grid-template-columns:36px minmax(0,1fr) 62px minmax(0,1fr);font-size:14px}.tl5 small{display:none}}.rec ul{margin:8px 0 0;padding-left:20px}@media(min-width:1700px){.rec{grid-template-columns:repeat(2,minmax(0,1fr))}.rec>li:first-child{grid-column:1/-1}}
+.tl5{display:grid;grid-template-columns:44px minmax(0,1fr) 84px minmax(0,1fr) 72px;gap:8px 12px;align-items:center;border-top:1px solid var(--line);padding:8px 0;font-variant-numeric:tabular-nums}.tl5>b:nth-child(3){text-align:center}.tl5 small{text-align:right;color:var(--dim)}.nt{display:flex;flex-wrap:wrap;gap:6px;align-items:center}#team h4{margin:20px 0 8px}.nt .tag{margin:0}@media(max-width:480px){.tl5{grid-template-columns:36px minmax(0,1fr) 62px minmax(0,1fr);font-size:14px}.tl5 small{display:none}}.pl{list-style:none;margin:0;padding:0}.pl li{display:grid;grid-template-columns:130px minmax(0,1fr);gap:4px 14px;border-top:1px solid var(--line);padding:11px 0}@media(max-width:600px){.pl li{grid-template-columns:minmax(0,1fr)}}.rec ul{margin:8px 0 0;padding-left:20px}@media(min-width:1700px){.rec{grid-template-columns:repeat(2,minmax(0,1fr))}.rec>li:first-child{grid-column:1/-1}}
 #ctree>h3{margin:22px 0 8px}.skt{width:100%;border-collapse:separate;border-spacing:3px;table-layout:fixed;font-variant-numeric:tabular-nums;margin:8px 0}.skt th{font-size:13px;font-weight:600;color:var(--dim);padding:0;text-align:center}.skt tr>th:first-child{width:170px;text-align:left}.skt tbody th{color:var(--ink);font-size:15px}.skt tbody th span{margin-left:8px;font-weight:500;color:var(--dim);font-size:14px}.skt td{height:32px;padding:0;background:var(--soft);border-radius:5px;text-align:center;font-weight:700}.skt td.on{background:var(--blue);color:#fff}.skt .ult td.on{background:var(--red)}@media(max-width:820px){.skt{border-spacing:2px}.skt tr>th:first-child{width:30px}.skt tbody th span{display:none}.skt th{font-size:12px}.skt td{height:28px;font-size:12px}}
 footer{color:var(--dim);font-size:13px;border-top:1px solid var(--line);margin-top:32px;padding-top:16px}
 .nodb :is(#nav [data-go=cmty],#nav [data-go=chat],#lg,#ccard,main#cmty,main#chat){display:none!important}#lpf{display:grid;gap:14px}#lpf[hidden],#lf label[hidden],#lmode[hidden]{display:none}#lf input,#lf select{display:block}#lf .row,#rf .row{flex-wrap:wrap}#nav [hidden]{display:none}#rd{width:min(420px,calc(100vw - 32px));padding:24px;color:var(--ink);background:var(--card);border:1px solid #55556a;border-radius:12px}#rd::backdrop{background:#000a}#rf{display:grid;gap:14px}#rf p,#rf .row{margin:0}#rf select,#aq{display:block;width:100%;min-height:44px;margin-top:6px;padding:9px 14px;font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid #44445a;border-radius:8px}#atop{display:flex;gap:12px;align-items:end}#atop[hidden]{display:none}#aout h3{margin:24px 0 8px}#atop label{flex:1;font-weight:600}.ar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;border-top:1px solid var(--line);padding:12px 0}.ar .ic{width:40px;height:40px;border-radius:50%}.ar>div{flex:1;min-width:150px;overflow-wrap:anywhere}.ar p{margin:2px 0 0}.ar small{color:var(--dim)}.ar .tag{margin-left:6px}.dan{color:var(--redt,#ff8b9c)}</style></head><body>
@@ -285,11 +285,6 @@ const SRV=(()=>{
     if(n==='room')return{on:(t,f)=>{(rooms[t]??=[]).push(f)},emit:(topic,data)=>post('/api/room',{topic,data,tab}),connected:()=>up};
     return null;
   }};
-  const T={};let on=false;conf.then(j=>on=j.ai);
-  const E=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-  window.aiBox=x=>{const k=[x.me,x.foe,x.r]+'',v=T[k];return on||v?`<h4>AI 설명</h4><div data-aik="${k}">${v?.p?'<div class="load"><i></i>AI가 설명을 쓰는 중…</div>':v?.t?`<ul>${v.t.split('\n').filter(Boolean).map(l=>`<li>${E(l)}</li>`).join('')}</ul><p class="dim">AI가 스킬 설명을 보고 쓴 글이에요. 틀릴 수 있어요.</p>`:`${v?.e?`<p>${E(v.e)}</p>`:''}<button class="plain" data-aiq="${k}">AI에게 어떻게 싸울지 물어보기</button>`}</div>`:''};
-  document.addEventListener('click',async e=>{const k=e.target.closest('[data-aiq]')?.dataset.aiq;if(!k||T[k]?.p)return;const [me,foe,r]=k.split(','),paint=()=>document.querySelectorAll('[data-aik]').forEach(d=>{if(d.dataset.aik===k)d.outerHTML=aiBox({me,foe,r}).replace('<h4>AI 설명</h4>','')});
-    T[k]={p:1};paint();try{T[k]={t:(await post('/api/ai',{a:me,b:foe,r})).text}}catch(x){T[k]={e:x.say||'연결이 끊겼어요. 다시 눌러 주세요.'}}paint()});
   return{post,renew};
 })();
 {
@@ -353,7 +348,7 @@ const CL={
 const Q0=[2,2,2,2,1,'X','P'],cq=i=>C[i].q||Q0,RN=['피해','튼튼함','군중 제어','기동성','아군 보조'],av=a=>a.reduce((x,y)=>x+y,0)/a.length;
 const SRC_R=()=>real('라이엇 공식 평가');
 // 상대를 멈추게 하는 스킬(둔화 제외). 스킬 설명에 적힌 말만 본다
-const STOP=[[/띄워/,'공중에 띄움'],[/밀쳐/,'밀어냄'],[/잡아당/,'끌어당김'],[/잠들게/,'잠듦'],[/묶습|묶어|이동할 수 없|이동 불가|이동을 차단/,'이동 불가'],[/유혹|황홀/,'매혹']];
+const STOP=[[/띄워/,'공중에 띄움'],[/밀쳐/,'밀어냄'],[/잡아당/,'끌어당김'],[/잠들게/,'잠듦'],[/묶습|묶어|이동할 수 없|이동 불가|이동을 차단/,'이동 불가'],[/유혹|황홀|홀립니다/,'매혹'],[/생물로 변/,'변이']];
 const stops=c=>c.s.map((s,i)=>({k:'QWER'[i],n:s[0],cd:s[1],t:tags(s[2]).find(t=>t!=='둔화'&&t!=='이동기')||(STOP.find(([z])=>z.test(s[2]))||[])[1]})).filter(x=>x.t);
 const cdt=x=>{const v=String(x).split('/').map(Number);return v[0]>=3?v[0]:0}; // 3초보다 짧으면 충전식 스킬이라 쓰지 않는다
 // 시간대별 승률: 0~25, 25~30, 30~35, 35~40, 40분~
@@ -438,16 +433,35 @@ const STY={aggressive:'먼저 공격적으로 싸워도 되는 상성이에요.'
 const cf=(v,extra='')=>`<p class="dim">${real('계산')} 신뢰도 ${v.conf}.${v.conf==='낮음'?' <b>판수가 적어 틀릴 수 있어요.</b>':''} ${extra}</p>`;
 const lvn=l=>`${l}레벨`,ulti=c=>`${esc(c.s[3][0])}${cdt(c.s[3][1])?` (첫 쿨타임 ${cdt(c.s[3][1])}초)`:''}`;
 const stopHtml=(c,n=3)=>{const s=stops(c).slice(0,n);return s.map(q=>`<div class="sk"><b>${q.k} ${esc(q.n)}</b><span class="tag">${q.t}</span>${cdt(q.cd)?`<span class="tag">쿨 ${esc(q.cd)}초</span>`:''}<p>${q.k==='R'?'6레벨부터 조심하세요. 쓰고 나면 한동안 다시 못 써요.':cdt(q.cd)?`빗나가거나 쓴 뒤에는 첫 레벨 기준 ${cdt(q.cd)}초 동안 못 써요. 그때 싸우세요.`:'이 스킬이 빠진 뒤에 싸우세요.'}</p></div>`).join('')||`<p>스킬 설명에는 멈추게 하는 효과가 따로 적혀 있지 않아요. 궁극기는 ${ulti(c)}예요.</p>`};
+// 순서대로 따라 하는 공략. 사거리, 스킬 쿨타임, 역할군, OP.GG 기록만 보고 문장을 고른다
+const NO6=new Set(['Jayce','Elise','Nidalee','Karma','Udyr','Gnar']);   // 궁극기를 1레벨부터 쓰거나 방식이 다른 챔피언
+function plan(v,x){
+  const m=C[x.me],f=C[x.foe],jg=x.r==='JUNGLE',sup=x.r==='SUP',d=m.r-f.r,ms=stops(m).filter(s=>s.k!=='R').sort((a,b)=>cdt(a.cd)-cdt(b.cd))[0],fs=stops(f).filter(s=>s.k!=='R')[0],q=cq(x.me),p=cq(x.foe),kf=p[5][0],e=v.ga&&v.gb&&v.ga[0]-v.gb[0],l=v.ga&&v.gb&&av(v.ga.slice(3))-av(v.gb.slice(3)),o=[];
+  const lead=v.adv?v.adv==='a'?1:-1:v.w?v.w.win>=51.5?1:v.w.win<=48.5?-1:0:0;
+  o.push(['1~3레벨',jg?(lead>0?'맞붙은 기록이 내 쪽이 좋아요. 상대 정글에서 만나도 싸울 만해요.':lead<0?'정글에서 1대1로 만나면 불리해요. 상대가 보이면 반대쪽 캠프를 먹으세요.':'정면으로 싸우면 비슷해요. 체력이 더 많을 때만 싸우세요.')
+    :d>=75?`내 사거리가 더 길어요(${m.r} 대 ${f.r}). 상대가 ${sup?'앞으로 나올 때마다':'미니언을 먹으러 나올 때마다'} 한 대씩 때리세요.`
+    :d<=-75?`상대 사거리가 더 길어요(${f.r} 대 ${m.r}). ${sup?'부시에 숨거나 뒤에 서서':'미니언을 조금 놓치더라도 뒤에서'} 체력을 지키세요.${lead>0?' 붙을 수만 있으면 내 쪽이 유리해요.':''}`
+    :lead>0?'초반부터 내 쪽이 앞서요. 2레벨을 먼저 찍고 바로 압박하세요.':lead<0?'초반은 상대가 앞서요. 먼저 싸움을 걸지 말고 성장만 하세요.':'사거리도 기록도 비슷해요. 먼저 스킬을 맞힌 쪽이 이겨요.']);
+  o.push(['내 공격 순서',ms?`${ms.k} ${ms.n}(${ms.t})부터 맞히고, 맞으면 나머지 스킬을 모두 쓰세요. 빗나가면 싸우지 말고 물러나세요.`
+    :q[5][0]==='E'?'우리 편이 싸울 때 보호 스킬을 맞춰 쓰세요. 먼저 들어가지 말고 원딜 옆에 서세요.':/[MTRB]/.test(q[5][0])?'거리를 두고 계속 때리면서 체력을 조금씩 깎으세요.':'상대가 스킬을 쓴 다음에 들어가야 오래 때릴 수 있어요.']);
+  o.push(['조심하고 받아치기',fs?`${f.n}의 ${fs.k} ${fs.n}(${fs.t})${jo(fs.n,'이','가').slice(-1)} 가장 위험해요. ${cdt(fs.cd)?`쓰고 나면 첫 레벨에는 ${cdt(fs.cd)}초 동안 못 써요. 그때가 싸울 때예요.`:'이 스킬이 빠진 다음에 싸우세요.'}`:`${p[2]>=2?`스킬 설명에는 안 적혀 있지만 ${f.n}의 군중 제어 점수는 3점 만점에 ${p[2]}점이에요. 패시브와 스킬을 먼저 확인하세요.`:`${jo(f.n,'은','는')} 상대를 멈추게 하는 힘이 약한 편이에요.`} ${CL[kf][jg?2:3]}`]);
+  const a=cdt(m.s[3][1]),b=cdt(f.s[3][1]),n6=NO6.has(x.me)||NO6.has(x.foe);
+  if(!n6&&a&&b)o.push(['6레벨부터',a<=b*.8?`내 궁극기가 더 자주 돌아와요(${a}초 대 ${b}초). 아끼지 말고 싸울 때마다 쓰세요.`:b<=a*.8?`상대 궁극기가 더 자주 돌아와요(${b}초 대 ${a}초). 내 궁극기가 없으면 싸우지 마세요.`:`궁극기 쿨타임이 비슷해요(${a}초 대 ${b}초). 상대가 먼저 쓰게 한 다음 싸우세요.`]);
+  if(e!==null&&e!==undefined&&v.ga&&v.gb)o.push(['중반 이후',l>=1?`길어질수록 내 쪽이 좋아요. 35분 넘은 게임 승률이 ${av(v.ga.slice(3)).toFixed(1)}% 대 ${av(v.gb.slice(3)).toFixed(1)}%예요. 급하게 싸우지 않아도 돼요.`:l<=-1?`길어질수록 상대가 좋아요. 35분 넘은 게임 승률이 ${av(v.ga.slice(3)).toFixed(1)}% 대 ${av(v.gb.slice(3)).toFixed(1)}%예요. 그 전에 용과 타워로 이득을 보세요.`:'긴 게임 승률은 비슷해요. 용과 바론 앞 싸움에서 먼저 자리를 잡으세요.']);
+  const no=p[1]-q[1]>=2?'오래 붙어서 때리기. 상대가 훨씬 튼튼해요.':p[3]-q[3]>=2?`혼자 깊이 들어가기. ${jo(f.n,'이','가')} 훨씬 빨라서 도망가기 어려워요.`:p[2]-q[2]>=1&&fs?`${fs.k} ${jo(fs.n,'이','가')} 남아 있는데 먼저 들어가기.`:lead<0?'지고 있을 때 1대1로 되갚으려고 하기.':kf==='A'?'체력이 절반 아래인데 계속 앞에 서 있기.':'스킬을 다 쓴 상태로 계속 싸우기.';
+  o.push(['하지 마세요',no]);return `<h4>순서대로 따라 하기 ${real('계산')}</h4><ol class="pl">${o.map(([t,s])=>`<li><b>${t}</b><span>${esc(s)}</span></li>`).join('')}</ol>`;
+}
 const VIEWS={
   cnt:(v,x)=>ogCnt(v,x),
   lane(v,x){const m=C[x.me],f=C[x.foe],k=cq(x.foe)[5][0],pro=v.f.filter(z=>z[0]).slice(0,4).map(z=>z[2]),con=v.f.filter(z=>!z[0]).slice(0,4).map(z=>z[2]);
-    const tip=[v.tip&&[v.tip,'OP.GG'],[CL[k][3],`${CL[k][0]} 상대법`],...f.vs.slice(0,2).map(t=>[t,'게임 공식 팁']),...m.tip.slice(0,1).map(t=>[t,`${m.n} 공식 팁`])].filter(Boolean).slice(0,5);
+    const tip=[v.tip&&[v.tip,'OP.GG'],[CL[k][x.r==='JUNGLE'?2:3],`${CL[k][0]} 상대법`],...f.vs.slice(0,2).map(t=>[t,'게임 공식 팁']),...m.tip.slice(0,1).map(t=>[t,`${m.n} 공식 팁`])].filter(Boolean).slice(0,5);
     return `<h3>${esc(jo(m.n,'으로','로'))} ${esc(f.n)} 상대하기</h3>
     <div class="gauge" role="img" aria-label="난이도 ${DIFF[v.d-1]}">${DIFF.map((d,i)=>`<span class="g${i+1} ${i===v.d-1?'on':''}">${d}</span>`).join('')}</div>
     <p>${v.w?`맞붙은 ${v.w.games.toLocaleString()}판에서 ${esc(m.n)} 승률은 <b>${v.w.win.toFixed(1)}%</b>예요. ${real('OP.GG 통계')}`:'맞붙은 기록이 없어서 두 챔피언의 전체 승률로 짐작했어요.'} ${STY[v.st]||''}</p>
     <div class="two"><div><h4 class="good">내가 우위</h4>${srl(pro)}</div><div><h4 class="warn">내가 열세</h4>${srl(con)}</div></div>
     <h4>조심할 스킬 ${real('게임 데이터')}</h4>${stopHtml(f)}
-    <h4>이렇게 싸우세요</h4><ul>${tip.map(([t,s])=>`<li>${esc(t)} <small class="dim">${esc(s)}</small></li>`).join('')}</ul>${cf(v,'난이도는 상대 전적, 라인전 우위, 솔로 킬 우위로 계산했어요.')}${aiBox(x)}`},
+    ${plan(v,x)}
+    <h4>더 알아 둘 팁</h4><ul>${tip.map(([t,s])=>`<li>${esc(t)} <small class="dim">${esc(s)}</small></li>`).join('')}</ul>${cf(v,'난이도는 상대 전적, 라인전 우위, 솔로 킬 우위로 계산했어요.')}`},
   lv(v,x){const m=C[x.me],f=C[x.foe],A=v.ga,B=v.gb,cell=(a,b)=>`<span class="${a>b?'mine':''}">${a.toLocaleString()}</span> / <span class="${b>a?'thr':''}">${b.toLocaleString()}</span>`,pk=g=>g.indexOf(Math.max(...g)),lo=g=>g.indexOf(Math.min(...g)),D=A&&B&&A.map((a,i)=>a-B[i]),eh=c=>Math.round(c.hp*(1+c.ar/100));
     const best=D&&pk(D),wst=D&&lo(D),sk=stops(f).find(q=>q.k!=='R'),peak=(c,g)=>g?`${GT[pk(g)]}에 끝난 게임의 승률이 가장 높아요. ${g[pk(g)].toFixed(1)}%예요.`:'시간대별 승률이 아직 없어요.';
     const time=!D?'<div class="none">시간대별 승률이 아직 없어요. 아래 능력치는 볼 수 있어요.</div>':`<div class="lvh"><span>${esc(m.n)} 우위</span><span>${esc(f.n)} 우위</span></div>${D.map((d,i)=>`<div class="lvr"><b>${GT[i]}</b><div class="dv"><i class="${d>.3?'l':d<-.3?'r':'z'}" style="width:${Math.min(50,Math.abs(d)*5)}%"></i></div><p><b>${Math.abs(d)<=.3?'비슷함':`${esc(d>0?m.n:f.n)} ${Math.abs(d).toFixed(1)}%p 높음`}</b>${i===best&&d>.3?'<span class="tag t2">내가 가장 유리</span>':i===wst&&d<-.3?'<span class="tag">조심</span>':''} ${A[i].toFixed(1)}% 대 ${B[i].toFixed(1)}%</p></div>`).join('')}<p class="dim">그 시간에 끝난 게임에서 각 챔피언이 이긴 비율이에요. 두 챔피언이 맞붙은 게임만 센 값은 아니에요.</p>`;
@@ -1097,7 +1111,7 @@ async function ogStart(){
   setTimeout(()=>ogUp(),9000);
   try{await shReady;X.db?.doc('opgg/tier').onSnapshot(s=>{if(s.exists)ogTier(s.data())},()=>{})}catch{}
   try{const u=await window.claude?.use?.('user');OG.w=!!(X.db&&await u?.canEdit?.());OG.mcp=await window.claude?.use?.('mcp')||null}catch{}
-  ogUp();if(OG.mcp){draw();await ogRefresh();ogWarm()}
+  ogUp();if(OG.mcp){draw();await ogRefresh(true);ogWarm()}
 }
 function ogTier(d){
   if(!d?.roles||TI?.live&&TI.t>=d.t)return;

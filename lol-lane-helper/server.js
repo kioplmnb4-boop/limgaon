@@ -1,15 +1,9 @@
 // 롤 맞라인 도우미 서버. Node 20 이상에서 "npm install" 다음 "node server.js"로 켜져요.
-// 하는 일: 1) 페이지 보여주기  2) OP.GG 자료를 대신 받아서 저장해 두기  3) AI 설명(ANTHROPIC_API_KEY가 있을 때)
-//         4) 회원가입, 로그인, 커뮤니티, 1대1 대화(DATABASE_URL이 있을 때. 저장은 store.js)
+// 하는 일: 1) 페이지 보여주기  2) OP.GG 자료를 대신 받아서 잠깐 저장해 두기
+//         3) 회원가입, 로그인, 커뮤니티, 1대1 대화(DATABASE_URL이 있을 때. 저장은 store.js)
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib'), DB = require('./store');
 const PORT = process.env.PORT || 3000;
 const OPGG = process.env.OPGG_URL || 'https://mcp-api.op.gg/mcp';
-const AI_URL = process.env.AI_URL || 'https://api.anthropic.com/v1/messages';
-const KEY = process.env.ANTHROPIC_API_KEY || '';            // 열쇠는 Render 환경 변수에만 넣으세요
-const MODEL = process.env.AI_MODEL || 'claude-haiku-5-5';
-const num = (v, d) => { const n = parseInt(v, 10); return n >= 0 ? n : d; };
-const PER_PERSON = num(process.env.AI_PER_PERSON, 10);      // 한 사람이 하루에 쓸 수 있는 AI 횟수
-const PER_DAY = num(process.env.AI_PER_DAY, 200);           // 모두 합쳐 하루에 쓸 수 있는 AI 횟수
 const HOUR = 36e5;
 
 // ---------- 페이지 파일 (여기 적힌 것만 보여줘요) ----------
@@ -24,7 +18,7 @@ class Store {
   get(k) { const e = this.m.get(k); if (!e) return; if (e.t < Date.now()) { this.m.delete(k); return; } return e.v; }
   set(k, v, ms) { this.m.delete(k); if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value); this.m.set(k, { v, t: Date.now() + ms }); }
 }
-const ogStore = new Store(600), aiStore = new Store(3000), going = new Map();
+const ogStore = new Store(600), going = new Map();
 
 // ---------- OP.GG (MCP) ----------
 let session = null, id = 0;
@@ -69,38 +63,15 @@ let busy = 0; const line = [];
 const turn = async f => { if (busy >= 3) await new Promise(r => line.push(r)); else busy++; try { return await f(); } finally { const n = line.shift(); n ? n() : busy--; } };
 const POS = ['top', 'jungle', 'mid', 'adc', 'support'], NAME = /^[A-Z_]{2,20}$/;
 const TOOLS = {
-  lol_list_lane_meta_champions: a => ({ h: 1, a: { position: 'all', lang: 'ko_KR', desired_output_fields: POS.map(p => `data.positions.${p}[].{champion,play,win,ban_rate,tier,rank}`) } }),
-  lol_get_lane_matchup_guide: a => POS.includes(a.position) && NAME.test(a.my_champion) && NAME.test(a.opponent_champion) && { h: 12, a: { position: a.position, my_champion: a.my_champion, opponent_champion: a.opponent_champion, lang: 'ko_KR' } },
-  lol_get_champion_synergies: a => NAME.test(a.champion) && { h: 24, a: { champion: a.champion, my_position: 'adc', synergy_position: 'support', lang: 'ko_KR', desired_output_fields: ['data.synergies[].{synergy_champion_id,play,win}'] } }
+  lol_list_lane_meta_champions: a => ({ h: 1 / 6, a: { position: 'all', lang: 'ko_KR', desired_output_fields: POS.map(p => `data.positions.${p}[].{champion,play,win,ban_rate,tier,rank}`) } }),
+  lol_get_lane_matchup_guide: a => POS.includes(a.position) && NAME.test(a.my_champion) && NAME.test(a.opponent_champion) && { h: 1, a: { position: a.position, my_champion: a.my_champion, opponent_champion: a.opponent_champion, lang: 'ko_KR' } },
+  lol_get_champion_synergies: a => NAME.test(a.champion) && { h: 6, a: { champion: a.champion, my_position: 'adc', synergy_position: 'support', lang: 'ko_KR', desired_output_fields: ['data.synergies[].{synergy_champion_id,play,win}'] } }
 };
 function opgg(name, input) {
   const c = Object.hasOwn(TOOLS, name) && TOOLS[name](input || {}); if (!c) return Promise.reject(Object.assign(new Error('bad'), { bad: true }));
   const k = name + JSON.stringify(c.a), v = ogStore.get(k); if (v) return Promise.resolve(v);
   if (!going.has(k)) going.set(k, turn(() => callTool(name, c.a)).then(t => { ogStore.set(k, t, c.h * HOUR); return t; }).finally(() => going.delete(k)));
   return going.get(k);
-}
-
-// ---------- AI 설명 ----------
-const KO = { TOP: '탑', JUNGLE: '정글', MID: '미드', ADC: '원딜', SUP: '서폿' };
-let day = '', used = {}, total = 0;
-const kit = c => `${c.n}, 기본 공격 사거리 ${c.r}\n패시브 ${c.p[0]}: ${c.p[1]}\n` + c.s.map((s, i) => `${'QWER'[i]} ${s[0]} (쿨타임 ${s[1]}초): ${s[2]}`).join('\n');
-async function aiTip({ a, b, r }, who) {
-  if (!Object.hasOwn(CH, a) || !Object.hasOwn(CH, b) || a === b || !Object.hasOwn(KO, r)) throw Object.assign(new Error('bad'), { bad: true });
-  const k = [a, b, r] + '', old = aiStore.get(k); if (old) return old;
-  if (!KEY) throw Object.assign(new Error('nokey'), { say: '아직 AI 열쇠가 연결되지 않았어요.' });
-  const d = new Date(Date.now() + 9 * HOUR).toISOString().slice(0, 10); if (d !== day) { day = d; used = {}; total = 0; }
-  if (total >= PER_DAY) throw Object.assign(new Error('day'), { say: '오늘 쓸 수 있는 AI 횟수를 모두 썼어요. 내일 다시 써 주세요.' });
-  if ((used[who] || 0) >= PER_PERSON) throw Object.assign(new Error('me'), { say: `AI 설명은 한 사람이 하루에 ${PER_PERSON}번까지 볼 수 있어요. 내일 다시 써 주세요.` });
-  used[who] = (used[who] || 0) + 1; total++;
-  try {
-    const x = await fetch(AI_URL, {
-      method: 'POST', signal: AbortSignal.timeout(40000), headers: { 'Content-Type': 'application/json', 'x-api-key': KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: MODEL, max_tokens: 1500, system: '너는 리그 오브 레전드 코치다. 아래에 적힌 스킬 설명만 근거로 쓴다. 승률이나 통계 숫자를 지어내지 말고, 적혀 있지 않은 효과를 말하지 마라. 처음 하는 사람도 이해할 쉬운 한국어 해요체로 쓴다. 마크다운 기호 없이 한 줄에 한 문장씩, 모두 5줄로 쓴다.', messages: [{ role: 'user', content: `${KO[r]}에서 내가 ${CH[a].n}, 상대가 ${CH[b].n}이다. 1~3레벨에 할 일, 조심할 스킬과 피하는 법, 싸울 타이밍, 6레벨 이후, 피해야 할 행동을 순서대로 알려줘.\n\n[내 챔피언]\n${kit(CH[a])}\n\n[상대 챔피언]\n${kit(CH[b])}` }] })
-    });
-    if (!x.ok) { console.error('AI 오류', x.status, (await x.text()).slice(0, 300)); throw new Error('ai'); }
-    const j = await x.json(), t = (j.content || []).filter(y => y.type === 'text').map(y => y.text).join('\n').trim(); if (!t) throw new Error('empty');
-    aiStore.set(k, t, 72 * HOUR); return t;
-  } catch (e) { used[who]--; total--; throw Object.assign(e, { say: 'AI 설명을 받지 못했어요. 잠시 뒤에 다시 눌러 주세요.' }); }
 }
 
 // ---------- 실시간 소식 (새 글과 메시지를 열려 있는 화면에 바로 보낸다) ----------
@@ -124,7 +95,7 @@ http.createServer(async (req, res) => {
     const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim().slice(0, 60);
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (p === '/healthz') return send(200, { ok: true });
-      if (p === '/api/config') { let db = false, u = null; try { db = await DB.open(); if (db) u = await DB.who(tokenOf(req)); } catch {} return send(200, { ai: !!KEY, db, wantDb: DB.on, me: u?.id || null, own: !!u?.own }); }
+      if (p === '/api/config') { let db = false, u = null; try { db = await DB.open(); if (db) u = await DB.who(tokenOf(req)); } catch {} return send(200, { db, wantDb: DB.on, me: u?.id || null, own: !!u?.own }); }
       if (p === '/api/all' && DB.on) return send(200, await DB.all(await DB.who(tokenOf(req))));
       if (p === '/api/live' && DB.on) {
         if (live.size >= 500) return send(503, { error: '접속한 사람이 너무 많아요.' });
@@ -141,7 +112,6 @@ http.createServer(async (req, res) => {
     const n = (hits.get(ip) || 0) + 1; hits.set(ip, n); if (n > 240) return send(429, { error: '요청이 너무 많아요. 1분 뒤에 다시 해 주세요.' });
     const b = await body(req, p === '/api/doc' ? 1500000 : 6000);
     if (p === '/api/opgg') return send(200, { text: await opgg(b.tool, b.input) });
-    if (p === '/api/ai') return send(200, { text: await aiTip(b, ip) });
     if (!DB.on) return send(404, { error: '없는 주소예요.' });
     if (p === '/api/signup' || p === '/api/login') {
       const k = p + ip, m = (slowHits.get(k) || 0) + 1; slowHits.set(k, m); if (m > (p === '/api/signup' ? 10 : 30)) return send(429, { error: '너무 많이 시도했어요. 10분 뒤에 다시 해주세요.' });
@@ -170,4 +140,4 @@ http.createServer(async (req, res) => {
     if (!e.bad && !e.say) console.error(e.message);
     if (!res.headersSent && !res.destroyed) send(e.http || (e.bad ? 400 : e.say ? 503 : 502), { error: e.bad ? '요청이 잘못됐어요.' : e.say || (p === '/api/opgg' ? 'OP.GG에서 자료를 받지 못했어요.' : '잠시 문제가 생겼어요. 조금 뒤에 다시 해주세요.') });
   }
-}).listen(PORT, '0.0.0.0', () => { console.log(`켜졌어요. 포트 ${PORT}, AI ${KEY ? '켜짐' : '꺼짐'}, DB ${DB.on ? '켜짐' : '꺼짐'}`); DB.open().catch(() => {}); });
+}).listen(PORT, '0.0.0.0', () => { console.log(`켜졌어요. 포트 ${PORT}, DB ${DB.on ? '켜짐' : '꺼짐'}`); DB.open().catch(() => {}); });
