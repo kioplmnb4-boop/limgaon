@@ -1434,7 +1434,7 @@ const LGN=Object.fromEntries(LGS.flatMap(x=>x[1]).map(([k,n])=>[k,n.replace(/ \(
 const LC={},LK={lg:'',n:10,tm:'',pick:false,pl:'lck'},FT={l:[],who:'',d:{},busy:false,msg:''};
 try{const v=localStorage.getItem('lol-lg');if(LGN[v]){LK.lg=v;LK.pl=v}}catch{}
 const LKN={416:'젠지',591:'한화생명',385:'T1',1681:'디플러스 기아',384:'KT 롤스터',1755:'BNK 피어엑스',670:'한진 브리온',669:'농심 레드포스',590:'키움 DRX',1791:'DN 수퍼스'};
-const lkNm=t=>LKN[t?.id]||t?.name?.trim()||'미정',lkSh=t=>t?.acronym?.trim()||'미정',isFv=t=>t?.id&&FT.l.some(x=>x.id===String(t.id));
+const lkNm=t=>LKN[t?.id]||t?.name?.trim()||'미정',lkSh=t=>t?.acronym?.trim()||t?.name?.trim()||'미정',isFv=t=>t?.id&&FT.l.some(x=>x.id===String(t.id));
 const lkImg=t=>{const u=t?.image_url||t?.imageUrl||'';return `<span class="lkg">${/^https:\/\/[\w.-]+\.op\.gg\//.test(u)?`<img src="${esc(u)}" alt="" loading="lazy" onerror="this.remove()">`:''}</span>`};
 const lkTeam=t=>`${lkImg(t)}<span class="lkf">${esc(lkNm(t))}</span>${isFv(t)?'<span class="lkst" role="img" aria-label="좋아하는 팀">★</span>':''}<span class="lks" aria-hidden="true">${esc(lkSh(t))}</span>`;
 const lkF=(d,o)=>new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',...o}).format(d),lkDay=d=>lkF(d,{year:'numeric',month:'numeric',day:'numeric'});
