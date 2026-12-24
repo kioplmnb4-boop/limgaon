@@ -153,6 +153,8 @@ http.createServer(async (req, res) => {
       if (p === '/api/reset') { const temp = await DB.reset(id); bye(c => c.uid === id); return send(200, { users: await DB.members(), temp }); }
       return send(200, { users: await DB.members() });
     }
+    // 쓰는 중 표시: 그 상대에게만 보내고 저장하지 않는다
+    if (p === '/api/room' && b.topic === 'dmt') { const to = String(b.data?.to || ''); for (const c of live) if (c.uid && c.uid === to) say(c, { room: { topic: 'dmt', data: { on: b.data.on ? 1 : 0 }, by: u.id } }); return send(200, { ok: true }); }
     if (p === '/api/room') { if (!['dm', 'dmx'].includes(b.topic) || JSON.stringify(b.data ?? null).length > 4096) return send(400, { error: '요청이 잘못됐어요.' }); spread({ room: { topic: b.topic, data: b.data, by: u.id, tab: String(b.tab || '').slice(0, 40) } }, true); return send(200, { ok: true }); }
     if (p === '/api/doc') {
       const m = /^(posts|cmts|likes|ccmts|prof|dm|chat|seen)\/(u[0-9a-f]{18})$/.exec(b.path || ''); if (!m) return send(400, { error: '요청이 잘못됐어요.' });
