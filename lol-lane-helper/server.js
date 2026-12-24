@@ -53,7 +53,7 @@ async function callTool(name, args) {
       if (!session) await open();
       const { result } = await rpc('tools/call', { name, arguments: args });
       const t = result?.content?.find(x => x.type === 'text')?.text;
-      if (result?.isError || !t) throw Object.assign(new Error('tool'), { tool: true });
+      if (result?.isError || !t) throw Object.assign(new Error('tool'), { tool: true, ...(/not found/i.test(t || '') && PLAYER.has(name) ? { http: 404, say: '그런 소환사를 찾지 못했어요. 닉네임과 태그를 다시 확인해 주세요.' } : {}) });
       return t;
     } catch (e) { if (e.tool || i) throw e; session = null; }
   }
@@ -62,7 +62,14 @@ async function callTool(name, args) {
 let busy = 0; const line = [];
 const turn = async f => { if (busy >= 3) await new Promise(r => line.push(r)); else busy++; try { return await f(); } finally { const n = line.shift(); n ? n() : busy--; } };
 const POS = ['top', 'jungle', 'mid', 'adc', 'support'], NAME = /^[A-Z_]{2,20}$/;
+const line1 = (s, n) => typeof s === 'string' && s.trim() && s.length <= n && !/[\u0000-\u001f#]/.test(s);
+const who1 = a => line1(a.game_name, 24) && line1(a.tag_line, 8) && { game_name: a.game_name.trim(), tag_line: a.tag_line.trim(), region: 'KR', lang: 'ko_KR' };
+const PLAYER = new Set(['lol_get_summoner_profile', 'lol_list_summoner_matches', 'lol_get_summoner_game_detail']);
 const TOOLS = {
+  // 전적 검색
+  lol_get_summoner_profile: a => { const w = who1(a); return w && { h: 1 / 12, a: { ...w, desired_output_fields: ['data.summoner.{game_name,tagline,level,profile_image_url,updated_at}', 'data.summoner.ladder_rank.{rank,total}', 'data.summoner.league_stats[].tier_info.{division,lp,tier}', 'data.summoner.league_stats[].{game_type,win,lose}', 'data.summoner.most_champions.{game_type,play,win,lose,season_id}', 'data.summoner.most_champions.champion_stats[].{id,champion_name,play,win,lose,kill,death,assist}'] } }; },
+  lol_list_summoner_matches: a => { const w = who1(a); return w && { h: 1 / 12, a: { ...w, limit: 20, desired_output_fields: ['data.game_history'] } }; },
+  lol_get_summoner_game_detail: a => typeof a.game_id === 'string' && /^[\w=%-]{10,100}$/.test(a.game_id) && typeof a.created_at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/.test(a.created_at) && { h: 6, a: { game_id: a.game_id, created_at: a.created_at, region: 'KR', lang: 'ko_KR', ...(typeof a.focus_riot_id === 'string' && a.focus_riot_id.length <= 34 ? { focus_riot_id: a.focus_riot_id } : {}), desired_output_fields: ['data.game_detail.teams[].key', 'data.game_detail.teams[].game_stat.{is_win,champion_kill,dragon_kill,baron_kill,tower_kill}', 'data.game_detail.teams[].participants[].stats.{kill,death,assist,minion_kill,neutral_minion_kill,total_damage_dealt_to_champions}', 'data.game_detail.teams[].participants[].summoner.{game_name,tagline}', 'data.game_detail.teams[].participants[].{champion_id,champion_name,is_target,items[],position}'] } },
   lol_list_lane_meta_champions: a => ({ h: 1 / 6, a: { position: 'all', lang: 'ko_KR', desired_output_fields: POS.map(p => `data.positions.${p}[].{champion,play,win,ban_rate,tier,rank}`) } }),
   lol_get_lane_matchup_guide: a => POS.includes(a.position) && NAME.test(a.my_champion) && NAME.test(a.opponent_champion) && { h: 1, a: { position: a.position, my_champion: a.my_champion, opponent_champion: a.opponent_champion, lang: 'ko_KR' } },
   lol_get_champion_synergies: a => NAME.test(a.champion) && { h: 6, a: { champion: a.champion, my_position: 'adc', synergy_position: 'support', lang: 'ko_KR', desired_output_fields: ['data.synergies[].{synergy_champion_id,play,win}'] } }
@@ -124,6 +131,7 @@ http.createServer(async (req, res) => {
       ups++; try { return send(200, { id: await DB.putFile(u.id, await raw(req, DB.FMAX), req.url.endsWith('?dm=1')) }); } finally { ups--; }
     }
     const b = await body(req, p === '/api/doc' ? 1500000 : 6000);
+    if (p === '/api/opgg' && PLAYER.has(b.tool)) { const k = 'rec' + ip, m = (hits.get(k) || 0) + 1; hits.set(k, m); if (m > 40) return send(429, { error: '검색을 너무 많이 했어요. 1분 뒤에 다시 해주세요.' }); }
     if (p === '/api/opgg') return send(200, { text: await opgg(b.tool, b.input) });
     if (!DB.on) return send(404, { error: '없는 주소예요.' });
     if (p === '/api/signup' || p === '/api/login') {
