@@ -84,8 +84,8 @@ async function login({ id, pw, npw }) {
   if (!u || !ok) { if (tries.size > 5000) tries.clear(); tries.set(l, { n: (tries.get(l)?.n || 0) + 1, until: Date.now() + 9e5 }); throw fail(401, '아이디나 비밀번호가 맞지 않아요.'); }
   tries.delete(l); if (u.banned) throw fail(403, '신고를 받아 이용이 정지된 계정이에요. 관리자에게 문의해 주세요.');
   if (u.fresh) {
-    if (typeof npw !== 'string' || !npw) throw fail(428, '처음 로그인이에요. 앞으로 쓸 새 비밀번호를 정해 주세요.');
-    if (npw.length < 8 || npw.length > 100) throw fail(400, '새 비밀번호는 8글자 이상으로 써주세요.');
+    if (typeof npw !== 'string' || !npw) throw fail(428, '앞으로 쓸 새 비밀번호를 정해 주세요.');
+    if (npw.length < 8 || npw.length > 100) throw fail(400, '새 비밀번호는 8글자 이상으로 써주세요.'); if (npw === pw) throw fail(400, '지금 쓴 비밀번호와 다르게 정해 주세요.');
     const r = await pool.query('UPDATE users SET pass=$1, fresh=false WHERE id=$2 AND fresh', [await hash(npw), u.id]); if (!r.rowCount) throw fail(409, '이미 비밀번호가 정해졌어요. 다시 로그인해 주세요.');
   }
   return { token: await newSession(u.id), me: u.id, own: u.admin };
@@ -115,6 +115,12 @@ const report = (user, uid, why) => tx(async c => {
 });
 const ban = uid => tx(async c => { await lockUser(c, uid); await stop(c, uid); });
 const unban = uid => tx(async c => { await lockUser(c, uid); await c.query('UPDATE users SET banned=NULL WHERE id=$1', [uid]); await c.query('UPDATE reports SET done=true, made=now() WHERE target=$1 AND NOT done', [uid]); });
+// 비밀번호를 잊은 회원에게 줄 임시 비밀번호. 한 번 로그인하면 새 비밀번호를 정해야 하고, 원래 비밀번호와 로그인은 모두 끊긴다
+async function reset(uid) {
+  const A = 'abcdefghjkmnpqrstuvwxyz23456789', temp = Array.from({ length: 10 }, () => A[crypto.randomInt(A.length)]).join(''), h = await hash(temp);
+  const login = await tx(async c => { const u = (await c.query('SELECT login,admin FROM users WHERE id=$1 FOR UPDATE', [uid])).rows[0]; if (!u) throw fail(404, '없는 회원이에요.'); if (u.admin) throw fail(403, '관리자 비밀번호는 여기서 바꿀 수 없어요.'); await c.query('UPDATE users SET pass=$1, fresh=true WHERE id=$2', [h, uid]); await c.query('DELETE FROM sessions WHERE uid=$1', [uid]); return u.login; });
+  tries.delete(login); return { login, pw: temp };
+}
 async function members() {
   return (await pool.query(`SELECT u.id, u.login, d.data->>'n' AS n, d.data->>'ic' AS ic, u.made, u.banned, coalesce(r.n,0)::int AS cnt, r.why FROM users u LEFT JOIN docs d ON d.col='prof' AND d.uid=u.id
     LEFT JOIN (SELECT target, count(*) AS n, array_agg(why ORDER BY made) AS why FROM reports WHERE NOT done GROUP BY target) r ON r.target=u.id
@@ -141,7 +147,7 @@ const ROLE = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUP'];
 // 보낸 값에서 아는 항목만 골라 담는다
 function clean(col, d, champs, admin) {
   const a = (n, f) => ({ items: arr(d.items, n).filter(x => x && typeof x === 'object' && str(x.id ?? x.i, 40)).map(f) });
-  if (col === 'posts') return a(40, x => ({ id: str(x.id, 40), t: num(x.t), ...(x.e ? { e: num(x.e) } : {}), k: str(x.k, 4), h: str(x.h, 60), b: str(x.b, 1500), n: str(x.n, 12), ...pics(x.f), ...(x.q && ROLE.includes(x.q.m) && (x.q.w === 'ANY' || ROLE.includes(x.q.w)) && Object.hasOwn(champs, x.q.c) ? { q: { m: x.q.m, w: x.q.w, c: x.q.c, g: str(x.q.g, 22), ...(x.q.d === 1 ? { d: 1 } : {}) } } : {}) }));
+  if (col === 'posts') return a(40, x => ({ id: str(x.id, 40), t: num(x.t), ...(x.e ? { e: num(x.e) } : {}), k: str(x.k, 4), h: str(x.h, 60), b: str(x.b, 1500), n: str(x.n, 12), ...(admin && x.pin === 1 ? { pin: 1 } : {}), ...pics(x.f), ...(x.q && ROLE.includes(x.q.m) && (x.q.w === 'ANY' || ROLE.includes(x.q.w)) && Object.hasOwn(champs, x.q.c) ? { q: { m: x.q.m, w: x.q.w, c: x.q.c, g: str(x.q.g, 22), ...(x.q.d === 1 ? { d: 1 } : {}) } } : {}) }));
   if (col === 'cmts') return a(150, x => ({ id: str(x.id, 40), p: str(x.p, 40), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12), ...pics(x.f) }));
   if (col === 'ccmts') return a(300, x => ({ id: str(x.id, 40), c: str(x.c, 30), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12) }));
   if (col === 'dm') return a(400, x => ({ i: str(x.i, 40), t: num(x.t), k: str(x.k, 40), v: str(x.v, 40), c: str(x.c, 3000), ...(FID.test(x.f) ? { f: String(x.f) } : {}) }));
@@ -184,4 +190,4 @@ async function set(user, col, uid, { data, rev, merge }, champs) {
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); if (e.code === '23505') throw fail(409, '이미 다른 사람이 쓰는 닉네임이에요.'); throw e; }
   finally { c.release(); }
 }
-module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, members, putFile, getFile, hideR, FMAX, OPEN, LOCK, PRIV };
+module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, reset, members, putFile, getFile, hideR, FMAX, OPEN, LOCK, PRIV };

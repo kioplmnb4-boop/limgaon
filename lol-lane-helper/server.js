@@ -147,9 +147,10 @@ http.createServer(async (req, res) => {
     const u = await DB.who(t); if (!u) return send(401, { error: '로그인이 풀렸어요. 다시 로그인해 주세요.' });
     if (p === '/api/leave') { await DB.leave(u.id, b.pw); bye(c => c.uid === u.id); spread({ gone: u.id }); return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); }
     if (p === '/api/report') { const r = await DB.report(u, String(b.uid || ''), b.why); if (r.ban) { bye(c => c.uid === b.uid); spread({ gone: b.uid }); } return send(200, r); }
-    if (p === '/api/admin' || p === '/api/ban' || p === '/api/unban') {
+    if (p === '/api/admin' || p === '/api/ban' || p === '/api/unban' || p === '/api/reset') {
       if (!u.own) return send(403, { error: '관리자만 쓸 수 있어요.' }); const id = String(b.uid || '');
       if (p === '/api/ban') { await DB.ban(id); bye(c => c.uid === id); spread({ gone: id }); } else if (p === '/api/unban') { await DB.unban(id); spread({ hi: 1 }); }
+      if (p === '/api/reset') { const temp = await DB.reset(id); bye(c => c.uid === id); return send(200, { users: await DB.members(), temp }); }
       return send(200, { users: await DB.members() });
     }
     if (p === '/api/room') { if (!['dm', 'dmx'].includes(b.topic) || JSON.stringify(b.data ?? null).length > 4096) return send(400, { error: '요청이 잘못됐어요.' }); spread({ room: { topic: b.topic, data: b.data, by: u.id, tab: String(b.tab || '').slice(0, 40) } }, true); return send(200, { ok: true }); }
