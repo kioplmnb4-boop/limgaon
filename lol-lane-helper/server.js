@@ -151,7 +151,7 @@ http.createServer(async (req, res) => {
   try {
     // x-forwarded-for는 보내는 사람이 꾸며 낼 수 있어서, Render 앞단이 직접 붙이는 주소를 먼저 쓴다
     const ip = String(req.headers['cf-connecting-ip'] || req.headers['true-client-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim().slice(0, 60);
-    if (!sawIp) { sawIp = true; console.log('접속 주소 확인:', req.headers['cf-connecting-ip'] ? '앞단 주소' : req.headers['x-forwarded-for'] ? '전달된 주소' : '직접 연결'); }
+    if (!sawIp && req.headers['x-forwarded-for']) { sawIp = true; console.log('접속 주소 확인:', req.headers['cf-connecting-ip'] ? '앞단 주소' : '전달된 주소'); }
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (p === '/healthz') return send(200, { ok: true });
       if (p === '/api/config') { let db = false, u = null; try { db = await DB.open(); if (db) u = await DB.who(tokenOf(req)); } catch {} return send(200, { db, wantDb: DB.on, me: u?.id || null, own: !!u?.own }); }

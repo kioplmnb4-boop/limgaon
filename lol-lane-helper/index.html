@@ -2046,7 +2046,7 @@ function draw(){
     else{
       $('dvs').innerHTML=`<div class="pair">${nm(D[0])}${nm(D[1])}</div><b>vs</b><div class="pair">${nm(D[2])}${nm(D[3])}</div>`;
       $('dl').innerHTML=duoLinks(D);
-      $('dout').innerHTML=(posNote(v,['ADC','SUP']))+(x?duoHtml(x):why(j,''));
+      $('dout').innerHTML=(posNote(v,['ADC','SUP']))+(x?duoHtml(x):j?why(j,''):spin('OP.GG에서 네 챔피언의 자료를 찾는 중…'));
     }
   }
   // 팀 조합 점수
