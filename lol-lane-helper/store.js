@@ -138,7 +138,7 @@ const ROLE = ['TOP', 'JUNGLE', 'MID', 'ADC', 'SUP'];
 // 보낸 값에서 아는 항목만 골라 담는다
 function clean(col, d, champs, admin) {
   const a = (n, f) => ({ items: arr(d.items, n).filter(x => x && typeof x === 'object' && str(x.id ?? x.i, 40)).map(f) });
-  if (col === 'posts') return a(40, x => ({ id: str(x.id, 40), t: num(x.t), ...(x.e ? { e: num(x.e) } : {}), k: str(x.k, 4), h: str(x.h, 60), b: str(x.b, 1500), n: str(x.n, 12), ...pics(x.f), ...(x.q && ROLE.includes(x.q.m) && (x.q.w === 'ANY' || ROLE.includes(x.q.w)) && Object.hasOwn(champs, x.q.c) ? { q: { m: x.q.m, w: x.q.w, c: x.q.c, g: str(x.q.g, 22) } } : {}) }));
+  if (col === 'posts') return a(40, x => ({ id: str(x.id, 40), t: num(x.t), ...(x.e ? { e: num(x.e) } : {}), k: str(x.k, 4), h: str(x.h, 60), b: str(x.b, 1500), n: str(x.n, 12), ...pics(x.f), ...(x.q && ROLE.includes(x.q.m) && (x.q.w === 'ANY' || ROLE.includes(x.q.w)) && Object.hasOwn(champs, x.q.c) ? { q: { m: x.q.m, w: x.q.w, c: x.q.c, g: str(x.q.g, 22), ...(x.q.d === 1 ? { d: 1 } : {}) } } : {}) }));
   if (col === 'cmts') return a(150, x => ({ id: str(x.id, 40), p: str(x.p, 40), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12), ...pics(x.f) }));
   if (col === 'ccmts') return a(300, x => ({ id: str(x.id, 40), c: str(x.c, 30), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12) }));
   if (col === 'dm') return a(400, x => ({ i: str(x.i, 40), t: num(x.t), k: str(x.k, 40), v: str(x.v, 40), c: str(x.c, 3000), ...(FID.test(x.f) ? { f: String(x.f) } : {}) }));

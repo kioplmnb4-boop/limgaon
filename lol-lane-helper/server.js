@@ -76,6 +76,7 @@ const TOOLS = {
   lol_get_lane_matchup_guide: a => POS.includes(a.position) && NAME.test(a.my_champion) && NAME.test(a.opponent_champion) && { h: 1, a: { position: a.position, my_champion: a.my_champion, opponent_champion: a.opponent_champion, lang: 'ko_KR' } },
   lol_get_champion_synergies: a => NAME.test(a.champion) && { h: 6, a: { champion: a.champion, my_position: 'adc', synergy_position: 'support', lang: 'ko_KR', desired_output_fields: ['data.synergies[].{synergy_champion_id,play,win}'] } }
 };
+const kept = (name, input) => { const c = TOOLS[name](input || {}); return c && ogStore.get(name + JSON.stringify(c.a)); };   // 저장해 둔 답은 검색 횟수에 넣지 않는다
 function opgg(name, input) {
   const c = Object.hasOwn(TOOLS, name) && TOOLS[name](input || {}); if (!c) return Promise.reject(Object.assign(new Error('bad'), { bad: true }));
   const k = name + JSON.stringify(c.a), v = ogStore.get(k); if (v) return Promise.resolve(v);
@@ -133,7 +134,7 @@ http.createServer(async (req, res) => {
       ups++; try { return send(200, { id: await DB.putFile(u.id, await raw(req, DB.FMAX), req.url.endsWith('?dm=1')) }); } finally { ups--; }
     }
     const b = await body(req, p === '/api/doc' ? 1500000 : 6000);
-    if (p === '/api/opgg' && PLAYER.has(b.tool)) { const k = 'rec' + ip, m = (hits.get(k) || 0) + 1; hits.set(k, m); if (m > 40) return send(429, { error: '검색을 너무 많이 했어요. 1분 뒤에 다시 해주세요.' }); }
+    if (p === '/api/opgg' && PLAYER.has(b.tool) && !kept(b.tool, b.input)) { const k = 'rec' + ip, m = (hits.get(k) || 0) + 1; hits.set(k, m); if (m > 40) return send(429, { error: '검색을 너무 많이 했어요. 1분 뒤에 다시 해주세요.' }); }
     if (p === '/api/opgg') return send(200, { text: await opgg(b.tool, b.input) });
     if (!DB.on) return send(404, { error: '없는 주소예요.' });
     if (p === '/api/signup' || p === '/api/login') {
