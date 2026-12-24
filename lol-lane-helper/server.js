@@ -13,10 +13,12 @@ for (const f in TYPES) { const b = fs.readFileSync(path.join(__dirname, f)); FIL
 const CH = Object.fromEntries(JSON.parse(FILES['champions.json'].b).map(c => [c.id, c]));
 
 // ---------- 잠깐 저장해 두는 곳 ----------
+// 시간이 지난 답도 바로 지우지 않는다. OP.GG가 멈췄을 때 "예전 자료"라고 알리고 보여준다
 class Store {
   constructor(max) { this.m = new Map(); this.max = max; }
-  get(k) { const e = this.m.get(k); if (!e) return; if (e.t < Date.now()) { this.m.delete(k); return; } return e.v; }
-  set(k, v, ms) { this.m.delete(k); if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value); this.m.set(k, { v, t: Date.now() + ms }); }
+  any(k) { return this.m.get(k); }
+  get(k) { const e = this.m.get(k); return e && e.till > Date.now() ? e : undefined; }
+  set(k, v, till, t = Date.now(), old = false) { this.m.delete(k); if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value); const e = { v, t, till, old }; this.m.set(k, e); return e; }
 }
 const ogStore = new Store(600), going = new Map();
 
@@ -24,7 +26,7 @@ const ogStore = new Store(600), going = new Map();
 let session = null, id = 0;
 async function rpc(method, params, notify) {
   const r = await fetch(OPGG, {
-    method: 'POST', signal: AbortSignal.timeout(40000),
+    method: 'POST', signal: AbortSignal.timeout(+process.env.OPGG_WAIT || 20000),
     headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', ...(session?.id ? { 'Mcp-Session-Id': session.id } : {}), ...(session?.v ? { 'MCP-Protocol-Version': session.v } : {}) },
     body: JSON.stringify({ jsonrpc: '2.0', method, params, ...(notify ? {} : { id: ++id }) })
   });
@@ -49,15 +51,19 @@ const open = () => opening ??= (async () => {
 })().finally(() => { opening = null; });
 // OP.GG는 없는 소환사를 도구 오류나 연결 오류 어느 쪽으로든 알려준다
 const lost = (name, t) => PLAYER.has(name) && /not found/i.test(t || '') ? { http: 404, say: '그런 소환사를 찾지 못했어요. 닉네임과 태그를 다시 확인해 주세요.' } : null;
+// 왜 못 받았는지 이용자가 알 수 있는 말로 바꾼다. 연달아 실패하면 30초 동안은 바로 실패로 답해서 기다리게 하지 않는다
+let fails = 0, rest = 0;
+const reason = e => e.name === 'TimeoutError' ? 'OP.GG 응답이 너무 늦어요. 잠시 뒤에 다시 해주세요.' : e.status === 429 ? 'OP.GG에 요청이 몰려서 잠시 막혔어요. 조금 뒤에 다시 해주세요.' : e.status >= 500 ? 'OP.GG 서버에 문제가 있어요. 잠시 뒤에 다시 해주세요.' : 'OP.GG에 연결하지 못했어요. 잠시 뒤에 다시 해주세요.';
 async function callTool(name, args) {
+  if (Date.now() < rest) throw Object.assign(new Error('쉬는 중'), { http: 503, say: 'OP.GG가 지금 답하지 않아요. 잠시 뒤에 다시 해주세요.' });
   for (let i = 0; ; i++) {
     try {
       if (!session) await open();
       const { result } = await rpc('tools/call', { name, arguments: args });
       const t = result?.content?.find(x => x.type === 'text')?.text;
-      if (result?.isError || !t) throw Object.assign(new Error('tool'), { tool: true, ...lost(name, t) });
-      return t;
-    } catch (e) { const x = lost(name, e.message); if (x) throw Object.assign(e, x); if (e.tool || i) throw e; session = null; }
+      if (result?.isError || !t) throw Object.assign(new Error('tool'), { tool: true, http: 404, say: 'OP.GG에 이 자료가 없거나 잠깐 받지 못했어요.', ...lost(name, t) });
+      fails = 0; return t;
+    } catch (e) { const x = lost(name, e.message); if (x) throw Object.assign(e, x); if (e.tool) throw e; session = null; if (i || e.name === 'TimeoutError') { if (++fails >= 3) { rest = Date.now() + 30000; fails = 0; } console.error('OP.GG:', e.message); throw Object.assign(e, { http: 503, say: reason(e) }); } }
   }
 }
 // 한꺼번에 너무 많이 묻지 않게 3개씩만 보낸다
@@ -76,15 +82,28 @@ const TOOLS = {
   lol_get_summoner_profile: a => { const w = who1(a); return w && { h: 1 / 12, a: { ...w, desired_output_fields: ['data.summoner.{game_name,tagline,level,profile_image_url,updated_at}', 'data.summoner.ladder_rank.{rank,total}', 'data.summoner.league_stats[].tier_info.{division,lp,tier,tier_image_url}', 'data.summoner.league_stats[].{game_type,win,lose}', 'data.summoner.most_champions.{game_type,play,win,lose,season_id}', 'data.summoner.most_champions.champion_stats[].{id,champion_name,play,win,lose,kill,death,assist}'] } }; },
   lol_list_summoner_matches: a => { const w = who1(a); return w && { h: 1 / 12, a: { ...w, limit: 20, desired_output_fields: ['data.game_history'] } }; },
   lol_get_summoner_game_detail: a => typeof a.game_id === 'string' && /^[\w=%-]{10,100}$/.test(a.game_id) && typeof a.created_at === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)$/.test(a.created_at) && { h: 6, a: { game_id: a.game_id, created_at: a.created_at, region: 'KR', lang: 'ko_KR', ...(typeof a.focus_riot_id === 'string' && a.focus_riot_id.length <= 34 ? { focus_riot_id: a.focus_riot_id } : {}), desired_output_fields: ['data.game_detail.teams[].key', 'data.game_detail.teams[].game_stat.{is_win,champion_kill,dragon_kill,baron_kill,tower_kill}', 'data.game_detail.teams[].participants[].stats.{kill,death,assist,minion_kill,neutral_minion_kill,total_damage_dealt_to_champions}', 'data.game_detail.teams[].participants[].summoner.{game_name,tagline}', 'data.game_detail.teams[].participants[].{champion_id,champion_name,is_target,items[],position}'] } },
-  lol_list_lane_meta_champions: a => ({ h: 1 / 6, a: { position: 'all', lang: 'ko_KR', desired_output_fields: POS.map(p => `data.positions.${p}[].{champion,play,win,ban_rate,tier,rank}`) } }),
+  lol_list_lane_meta_champions: a => ({ h: 1 / 6, a: { position: 'all', lang: 'ko_KR', desired_output_fields: POS.map(p => `data.positions.${p}[].{champion,play,win,ban_rate,role_rate,tier,rank}`) } }),
   lol_get_lane_matchup_guide: a => POS.includes(a.position) && NAME.test(a.my_champion) && NAME.test(a.opponent_champion) && { h: 1, a: { position: a.position, my_champion: a.my_champion, opponent_champion: a.opponent_champion, lang: 'ko_KR' } },
   lol_get_champion_synergies: a => NAME.test(a.champion) && { h: 6, a: { champion: a.champion, my_position: 'adc', synergy_position: 'support', lang: 'ko_KR', desired_output_fields: ['data.synergies[].{synergy_champion_id,play,win}'] } }
 };
 const kept = (name, input) => { const c = TOOLS[name](input || {}); return c && ogStore.get(name + JSON.stringify(c.a)); };   // 저장해 둔 답은 검색 횟수에 넣지 않는다
+const KEEP = 72 * HOUR;   // OP.GG가 멈췄을 때 이만큼 지난 자료까지만 쓴다
+// 답: { v 내용, t 실제로 받은 시각, old OP.GG가 답하지 않아 저장해 둔 값이면 true }
+async function ask(name, k, c) {
+  const save = !PLAYER.has(name) && DB.on;   // 사람 전적은 DB에 남기지 않는다
+  // 서버가 새로 켜진 직후에는 DB에 저장해 둔 답부터 본다(최대 2.5초)
+  if (save && !ogStore.any(k)) { const d = await Promise.race([DB.ogGet(k).catch(() => null), new Promise(r => setTimeout(r, 2500, null))]); if (d) ogStore.set(k, d.v, d.t + c.h * HOUR, d.t); const e = ogStore.get(k); if (e) return e; }
+  try {
+    const v = await turn(() => callTool(name, c.a)), e = ogStore.set(k, v, Date.now() + c.h * HOUR); if (save) DB.ogPut(k, v, e.t).catch(() => {}); return e;
+  } catch (e) {
+    const s = e.http === 404 ? null : ogStore.any(k); if (!s || Date.now() - s.t > KEEP) throw e;
+    return ogStore.set(k, s.v, Date.now() + 60000, s.t, true);   // 1분 뒤에 다시 물어본다
+  }
+}
 function opgg(name, input) {
   const c = Object.hasOwn(TOOLS, name) && TOOLS[name](input || {}); if (!c) return Promise.reject(Object.assign(new Error('bad'), { bad: true }));
-  const k = name + JSON.stringify(c.a), v = ogStore.get(k); if (v) return Promise.resolve(v);
-  if (!going.has(k)) going.set(k, turn(() => callTool(name, c.a)).then(t => { ogStore.set(k, t, c.h * HOUR); return t; }).finally(() => going.delete(k)));
+  const k = name + JSON.stringify(c.a), e = ogStore.get(k); if (e) return Promise.resolve(e);
+  if (!going.has(k)) going.set(k, ask(name, k, c).finally(() => going.delete(k)));   // 같은 요청이 겹치면 한 번만 보낸다
   return going.get(k);
 }
 
@@ -120,13 +139,19 @@ const body = (req, max) => new Promise((ok, no) => { const a = []; let n = 0; co
 const raw = (req, max) => new Promise((ok, no) => { const a = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { no(Object.assign(new Error('big'), { http: 413, say: '사진은 한 장에 10MB까지 올릴 수 있어요.' })); req.pause(); } else a.push(d); }); req.on('end', () => ok(Buffer.concat(a))); req.on('error', no); });
 let ups = 0;
 const tokenOf = req => /(?:^|;\s*)lol_s=([\w-]{43})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'" };
+// 페이지에 원래 들어 있는 스크립트만 실행되게 한다. 누가 글에 몰래 코드를 넣어도 브라우저가 막는다
+const HASH = [...String(FILES['index.html'].b).matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${require('crypto').createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
+const CSP = ["default-src 'self'", `script-src ${HASH}`, "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net", "font-src https://cdn.jsdelivr.net data:", "img-src 'self' data: blob: https://*.op.gg https://opgg-static.akamaized.net", "connect-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'self'"].join('; ');
+const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=15552000', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Content-Security-Policy': CSP };
+let sawIp = false;
 http.createServer(async (req, res) => {
   const p = req.url.split('?')[0], gz = /gzip/.test(req.headers['accept-encoding'] || ''), https = req.headers['x-forwarded-proto'] === 'https';
   const cookie = (t, age) => `lol_s=${t}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${https ? '; Secure' : ''}`;
   const send = (c, o, h = {}) => { let b = Buffer.from(JSON.stringify(o)); h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SAFE, ...h }; if (gz && b.length > 1000) { b = zlib.gzipSync(b); h['Content-Encoding'] = 'gzip'; } res.writeHead(c, h); res.end(b); };
   try {
-    const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim().slice(0, 60);
+    // x-forwarded-for는 보내는 사람이 꾸며 낼 수 있어서, Render 앞단이 직접 붙이는 주소를 먼저 쓴다
+    const ip = String(req.headers['cf-connecting-ip'] || req.headers['true-client-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim().slice(0, 60);
+    if (!sawIp) { sawIp = true; console.log('접속 주소 확인:', req.headers['cf-connecting-ip'] ? '앞단 주소' : req.headers['x-forwarded-for'] ? '전달된 주소' : '직접 연결'); }
     if (req.method === 'GET' || req.method === 'HEAD') {
       if (p === '/healthz') return send(200, { ok: true });
       if (p === '/api/config') { let db = false, u = null; try { db = await DB.open(); if (db) u = await DB.who(tokenOf(req)); } catch {} return send(200, { db, wantDb: DB.on, me: u?.id || null, own: !!u?.own }); }
@@ -157,11 +182,13 @@ http.createServer(async (req, res) => {
     }
     const b = await body(req, p === '/api/doc' ? 1500000 : 6000);
     if (p === '/api/opgg' && (PLAYER.has(b.tool) || b.tool === 'lol_esports_list_schedules' && b.input?.team_name) && !kept(b.tool, b.input)) { const k = 'rec' + ip, m = (hits.get(k) || 0) + 1; hits.set(k, m); if (m > 40) return send(429, { error: '검색을 너무 많이 했어요. 1분 뒤에 다시 해주세요.' }); }
-    if (p === '/api/opgg') return send(200, { text: await opgg(b.tool, b.input) });
+    if (p === '/api/opgg') { const r = await opgg(b.tool, b.input); return send(200, { text: r.v, t: r.t, ...(r.old ? { old: true } : {}) }); }
     if (!DB.on) return send(404, { error: '없는 주소예요.' });
     if (p === '/api/signup' || p === '/api/login') {
       const k = p + ip, m = (slowHits.get(k) || 0) + 1; slowHits.set(k, m); if (m > (p === '/api/signup' ? 10 : 30)) return send(429, { error: '너무 많이 시도했어요. 10분 뒤에 다시 해주세요.' });
-      const { token, change, ...r } = p === '/api/signup' ? await DB.signup(b, CH) : await DB.login(b); if (change) changed(change);
+      // 한 계정에 비밀번호를 계속 넣어 보는 것도 막는다(주소를 바꿔 가며 해도)
+      const ak = p === '/api/login' && 'acc' + String(b.id || '').slice(0, 60).normalize('NFC').replace(/\s/g, '').toLowerCase(); if (ak && (slowHits.get(ak) || 0) >= 60) return send(429, { error: '이 아이디로 로그인에 너무 많이 실패했어요. 10분 뒤에 다시 해주세요.' });
+      const { token, change, ...r } = p === '/api/signup' ? await DB.signup(b, CH) : await DB.login(b).catch(e => { if (e.http === 401) slowHits.set(ak, (slowHits.get(ak) || 0) + 1); throw e; }); if (change) changed(change);
       return send(200, r, { 'Set-Cookie': cookie(token, 2592000) });
     }
     const t = tokenOf(req), bye = f => { for (const c of live) if (f(c)) { live.delete(c); c.res.end(); } };

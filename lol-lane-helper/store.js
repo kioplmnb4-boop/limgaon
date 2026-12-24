@@ -28,6 +28,8 @@ function open() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS fresh boolean NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS banned timestamptz;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS fav jsonb;
+      CREATE TABLE IF NOT EXISTS ogc(k text PRIMARY KEY, v bytea NOT NULL, t bigint NOT NULL);
+      DELETE FROM ogc WHERE t < extract(epoch FROM now())*1000 - 259200000 OR k NOT IN (SELECT k FROM ogc ORDER BY t DESC LIMIT 3000);
       CREATE TABLE IF NOT EXISTS reports(target text NOT NULL REFERENCES users(id) ON DELETE CASCADE, who text NOT NULL REFERENCES users(id) ON DELETE CASCADE, why text NOT NULL, done boolean NOT NULL DEFAULT false, made timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(target, who));
       DELETE FROM sessions WHERE ends < now();`);
     await seed();
@@ -42,14 +44,18 @@ const hash = (pw, salt = crypto.randomBytes(16)) => slow(async () => salt.toStri
 async function same(pw, saved) { const [s, h] = saved.split('.'), a = Buffer.from((await hash(pw, Buffer.from(s, 'base64'))).split('.')[1], 'base64'), b = Buffer.from(h, 'base64'); return a.length === b.length && crypto.timingSafeEqual(a, b); }
 const DUMMY = 'AAAAAAAAAAAAAAAAAAAAAA==.' + Buffer.alloc(32).toString('base64');
 
-// 관리자 계정(아이디 admin)을 한 번 만든다. 처음 비밀번호 admin은 새 비밀번호를 정하는 데만 쓸 수 있다
+// 관리자 계정(아이디 admin)을 한 번 만든다. ADMIN_PW가 없으면 처음 비밀번호를 무작위로 만들어 서버 기록(로그)에만 적는다.
+// 이 비밀번호는 새 비밀번호를 정하는 데만 쓸 수 있다. 누구나 아는 admin/admin은 쓰지 않는다
+const FIRST = process.env.ADMIN_FIRST_PW || '';
+const firstPw = () => { const p = FIRST || crypto.randomBytes(9).toString('base64url'); if (!FIRST) console.log(`관리자(admin) 처음 비밀번호: ${p}  로그인하면 새 비밀번호를 정하게 돼요.`); return p; };
 async function seed() {
-  const a = (await pool.query(`SELECT id,pass FROM users WHERE login='admin'`)).rows[0], set = ADMIN_PW.length >= 8;
+  const a = (await pool.query(`SELECT id,pass,fresh FROM users WHERE login='admin'`)).rows[0], set = ADMIN_PW.length >= 8;
   if (!a) {
     const uid = 'u' + crypto.randomBytes(9).toString('hex');
-    const r = await pool.query(`INSERT INTO users(id,login,pass,nick,admin,fresh) VALUES($1,'admin',$2,'admin',true,$3) ON CONFLICT DO NOTHING`, [uid, await hash(set ? ADMIN_PW : 'admin'), !set]);
+    const r = await pool.query(`INSERT INTO users(id,login,pass,nick,admin,fresh) VALUES($1,'admin',$2,'admin',true,$3) ON CONFLICT DO NOTHING`, [uid, await hash(set ? ADMIN_PW : firstPw()), !set]);
     if (r.rowCount) await pool.query(`INSERT INTO docs(col,uid,data) VALUES('prof',$1,$2)`, [uid, { n: 'admin', ic: 'Viego', a: 1, t: Date.now() }]);
   } else if (set && !await same(ADMIN_PW, a.pass)) { await pool.query('UPDATE users SET pass=$1, fresh=false WHERE id=$2', [await hash(ADMIN_PW), a.id]); await pool.query('DELETE FROM sessions WHERE uid=$1', [a.id]); }
+  else if (!set && !FIRST && a.fresh && await same('admin', a.pass)) await pool.query('UPDATE users SET pass=$1 WHERE id=$2', [await hash(firstPw()), a.id]);   // 예전에 만든 admin/admin이 그대로면 바꾼다
   // 관리자 표시(a)는 서버만 붙인다. 보낸 값에 있어도 clean이 버린다
   await pool.query(`UPDATE docs SET data=data||'{"a":1}' WHERE col='prof' AND uid IN (SELECT id FROM users WHERE admin) AND NOT data ? 'a'`);
 }
@@ -133,6 +139,10 @@ async function smRank(lv, uid) {
   const q = `SELECT m.uid AS u, p.data->>'n' AS n, m.w, m.l, m.s, m.bs, m.b, row_number() OVER (ORDER BY m.bs DESC, m.b ASC NULLS LAST, m.at)::int AS rank FROM smite m JOIN users u ON u.id=m.uid AND u.banned IS NULL LEFT JOIN docs p ON p.col='prof' AND p.uid=m.uid WHERE m.lv=$1`;
   const rows = (await pool.query(`SELECT * FROM (${q} AND m.bs>0) t ORDER BY rank LIMIT 20`, [lv])).rows, me = uid ? (await pool.query(`SELECT * FROM (${q}) t WHERE u=$2`, [lv, uid])).rows[0] || null : null; return { rows, me };
 }
+// OP.GG 답을 압축해서 저장해 둔다. 서버가 쉬었다 켜져도 다시 쓰고, OP.GG가 멈췄을 때 예전 자료로 쓴다(3일, 3000개까지)
+const zl = require('zlib'), gz = promisify(zl.gzip), ungz = promisify(zl.gunzip);
+async function ogGet(k) { await open(); const r = (await pool.query('SELECT v,t FROM ogc WHERE k=$1', [k])).rows[0]; return r ? { v: (await ungz(r.v)).toString('utf8'), t: +r.t } : null; }
+async function ogPut(k, v, t) { await open(); await pool.query('INSERT INTO ogc VALUES($1,$2,$3) ON CONFLICT(k) DO UPDATE SET v=$2, t=$3', [k, await gz(v), t]); }
 // 좋아하는 대회 팀 (본인만 본다)
 const fav = async uid => (await pool.query('SELECT fav FROM users WHERE id=$1', [uid])).rows[0]?.fav ?? null;
 async function favSet(uid, l) {
@@ -210,4 +220,4 @@ async function set(user, col, uid, { data, rev, merge }, champs) {
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); if (e.code === '23505') throw fail(409, '이미 다른 사람이 쓰는 닉네임이에요.'); throw e; }
   finally { c.release(); }
 }
-module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, reset, members, putFile, getFile, hideR, smSave, smRank, smDel, fav, favSet, FMAX, OPEN, LOCK, PRIV };
+module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, reset, members, putFile, getFile, hideR, smSave, smRank, smDel, fav, favSet, ogGet, ogPut, FMAX, OPEN, LOCK, PRIV };
