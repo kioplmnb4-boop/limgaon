@@ -57,15 +57,18 @@ const nickKey = n => n.normalize('NFKC').replace(/\s/g, '').toLowerCase();
 function nickCheck(v, admin) { const n = nickOf(v); if (n.length > 12 || nickKey(n).length < 2) throw fail(400, '닉네임은 2~12글자로 써주세요.'); if (!admin && /admin|관리자|운영자/.test(nickKey(n))) throw fail(400, '관리자로 보이는 닉네임은 쓸 수 없어요.'); return n; }
 // 아이디: 한글, 영어, 숫자, _ 와 띄어쓰기. 대소문자와 띄어쓰기만 다르면 같은 아이디로 본다
 const idKey = v => str(v, 60).normalize('NFC').replace(/\s/g, '').toLowerCase();
+// 롤 닉네임#태그. 본인에게만 돌려주고 남에게는 보내지 않는다
+const riot = v => { const s = str(v, 34).normalize('NFC').trim(); return /^[^#\u0000-\u001f]{1,24}#[^#\s\u0000-\u001f][^#\u0000-\u001f]{0,7}$/.test(s) ? { r: s } : {}; };
+const hideR = d => { if (!d || !d.r) return d; const { r, ...o } = d; return o; };
 async function newSession(uid) { const t = crypto.randomBytes(32).toString('base64url'); await pool.query(`INSERT INTO sessions VALUES($1,$2,now()+interval '30 days')`, [sha(t), uid]); return t; }
 
-async function signup({ id, pw, nick, ic }, champs) {
+async function signup({ id, pw, nick, ic, r }, champs) {
   await open(); const raw = str(id, 60).normalize('NFC').trim(), login = idKey(id);
   if (raw.length > 14 || !/^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_ ]+$/.test(raw) || login.length < 2) throw fail(400, '아이디는 한글, 영어, 숫자로 2~14글자로 써주세요.');
   if (typeof pw !== 'string' || pw.length < 8 || pw.length > 100) throw fail(400, '비밀번호는 8글자 이상으로 써주세요.');
   if (idKey(pw) === login) throw fail(400, '비밀번호를 아이디와 다르게 써주세요.');
   const n = nickCheck(nick), h = await hash(pw), uid = 'u' + crypto.randomBytes(9).toString('hex'), c = await pool.connect();
-  const data = { n, ic: Object.hasOwn(champs, ic) ? ic : 'Jinx', t: Date.now() };
+  const data = { n, ic: Object.hasOwn(champs, ic) ? ic : 'Jinx', t: Date.now(), ...riot(r) };
   try {
     await c.query('BEGIN'); await c.query('INSERT INTO users(id,login,pass,nick) VALUES($1,$2,$3,$4)', [uid, login, h, nickKey(n)]);
     await c.query(`INSERT INTO docs(col,uid,data) VALUES('prof',$1,$2)`, [uid, data]); await c.query('COMMIT');
@@ -143,20 +146,20 @@ function clean(col, d, champs, admin) {
   if (col === 'ccmts') return a(300, x => ({ id: str(x.id, 40), c: str(x.c, 30), t: num(x.t), b: str(x.b, 300), n: str(x.n, 12) }));
   if (col === 'dm') return a(400, x => ({ i: str(x.i, 40), t: num(x.t), k: str(x.k, 40), v: str(x.v, 40), c: str(x.c, 3000), ...(FID.test(x.f) ? { f: String(x.f) } : {}) }));
   if (col === 'likes') return { ids: arr(d.ids, 400).map(x => str(x, 40)).filter(Boolean) };
-  if (col === 'prof') { const pk = str(d.pk, 120); return { n: nickCheck(d.n, admin), ic: Object.hasOwn(champs, d.ic) ? d.ic : 'Jinx', t: num(d.t), ...(admin ? { a: 1 } : {}), ...(/^[\w-]{40,50}\.[\w-]{40,50}$/.test(pk) ? { pk } : {}) }; }
+  if (col === 'prof') { const pk = str(d.pk, 120); return { n: nickCheck(d.n, admin), ic: Object.hasOwn(champs, d.ic) ? d.ic : 'Jinx', t: num(d.t), ...riot(d.r), ...(admin ? { a: 1 } : {}), ...(/^[\w-]{40,50}\.[\w-]{40,50}$/.test(pk) ? { pk } : {}) }; }
   // chat: 나만 읽는 대화 열쇠와 읽음, 차단 표시
   const m = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^u[0-9a-f]{18}$/.test(k) && ['number', 'boolean'].includes(typeof v)).slice(0, 2000)), j = d.jwk || {};
   return { jwk: { kty: 'EC', crv: 'P-256', x: str(j.x, 60), y: str(j.y, 60), d: str(j.d, 60) }, read: m(d.read), block: m(d.block) };
 }
 async function all(user) {
   await open(); const cols = user ? COLS : OPEN, o = Object.fromEntries(COLS.map(c => [c, {}]));
-  for (const r of (await pool.query('SELECT d.col,d.uid,d.data,d.rev FROM docs d JOIN users u ON u.id=d.uid WHERE d.col = ANY($1) AND u.banned IS NULL', [cols])).rows) o[r.col][r.uid] = [r.data, +r.rev];
+  for (const r of (await pool.query('SELECT d.col,d.uid,d.data,d.rev FROM docs d JOIN users u ON u.id=d.uid WHERE d.col = ANY($1) AND u.banned IS NULL', [cols])).rows) o[r.col][r.uid] = [r.col === 'prof' && r.uid !== user?.id ? hideR(r.data) : r.data, +r.rev];
   return o;
 }
 const canRead = (user, col, uid) => col === 'chat' ? user?.id === uid : OPEN.includes(col) || LOCK.includes(col) && !!user;
 async function get(user, col, uid) {
   if (!canRead(user, col, uid)) throw fail(user ? 403 : 401, '로그인이 필요해요.');
-  const r = (await pool.query('SELECT data,rev FROM docs WHERE col=$1 AND uid=$2', [col, uid])).rows[0]; return { data: r?.data ?? null, rev: +(r?.rev || 0) };
+  const r = (await pool.query('SELECT data,rev FROM docs WHERE col=$1 AND uid=$2', [col, uid])).rows[0]; return { data: (col === 'prof' && uid !== user?.id ? hideR(r?.data) : r?.data) ?? null, rev: +(r?.rev || 0) };
 }
 async function set(user, col, uid, { data, rev, merge }, champs) {
   if (!user) throw fail(401, '로그인이 풀렸어요. 다시 로그인해 주세요.');
@@ -180,4 +183,4 @@ async function set(user, col, uid, { data, rev, merge }, champs) {
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); if (e.code === '23505') throw fail(409, '이미 다른 사람이 쓰는 닉네임이에요.'); throw e; }
   finally { c.release(); }
 }
-module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, members, putFile, getFile, FMAX, OPEN, LOCK };
+module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, members, putFile, getFile, hideR, FMAX, OPEN, LOCK };

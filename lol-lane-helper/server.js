@@ -88,7 +88,7 @@ function opgg(name, input) {
 const live = new Set();
 const say = (c, o) => { try { c.res.write(`data: ${JSON.stringify(o)}\n\n`); } catch {} };
 const spread = (o, lock) => { for (const c of live) if (!lock || c.uid) say(c, o); };
-const changed = x => spread({ doc: x }, DB.LOCK.includes(x.k));
+const changed = x => spread({ doc: x.k === 'prof' ? { ...x, data: DB.hideR(x.data) } : x }, DB.LOCK.includes(x.k));
 setInterval(() => { for (const c of live) try { c.res.write(': \n\n'); } catch {} }, 25000).unref();
 
 // ---------- 서버 ----------
