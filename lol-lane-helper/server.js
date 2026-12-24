@@ -68,6 +68,9 @@ const line1 = (s, n) => typeof s === 'string' && s.trim() && s.length <= n && !/
 const who1 = a => line1(a.game_name, 24) && line1(a.tag_line, 8) && { game_name: a.game_name.trim(), tag_line: a.tag_line.trim(), region: 'KR', lang: 'ko_KR' };
 const PLAYER = new Set(['lol_get_summoner_profile', 'lol_list_summoner_matches', 'lol_get_summoner_game_detail']);
 const TOOLS = {
+  // LCK 일정, 결과, 순위
+  lol_esports_list_schedules: a => (a.mode === 'schedule' || a.mode === 'result') && { h: 1 / 12, a: { mode: a.mode, league: 'lck', limit: 50 } },
+  lol_esports_list_team_standings: () => ({ h: 1 / 6, a: { short_name: 'lck' } }),
   // 전적 검색
   lol_get_summoner_profile: a => { const w = who1(a); return w && { h: 1 / 12, a: { ...w, desired_output_fields: ['data.summoner.{game_name,tagline,level,profile_image_url,updated_at}', 'data.summoner.ladder_rank.{rank,total}', 'data.summoner.league_stats[].tier_info.{division,lp,tier,tier_image_url}', 'data.summoner.league_stats[].{game_type,win,lose}', 'data.summoner.most_champions.{game_type,play,win,lose,season_id}', 'data.summoner.most_champions.champion_stats[].{id,champion_name,play,win,lose,kill,death,assist}'] } }; },
   lol_list_summoner_matches: a => { const w = who1(a); return w && { h: 1 / 12, a: { ...w, limit: 20, desired_output_fields: ['data.game_history'] } }; },
