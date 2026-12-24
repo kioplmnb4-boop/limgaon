@@ -67,10 +67,11 @@ const POS = ['top', 'jungle', 'mid', 'adc', 'support'], NAME = /^[A-Z_]{2,20}$/;
 const line1 = (s, n) => typeof s === 'string' && s.trim() && s.length <= n && !/[\u0000-\u001f#]/.test(s);
 const who1 = a => line1(a.game_name, 24) && line1(a.tag_line, 8) && { game_name: a.game_name.trim(), tag_line: a.tag_line.trim(), region: 'KR', lang: 'ko_KR' };
 const PLAYER = new Set(['lol_get_summoner_profile', 'lol_list_summoner_matches', 'lol_get_summoner_game_detail']);
+const LEAGUE = new Set(['worlds', 'msi', 'first stand', 'ewc', 'lck', 'kespa', 'lpl', 'lec', 'lcs', 'lcp', 'cblol', 'ljl', 'vcs', 'tcl', 'al']);
 const TOOLS = {
-  // LCK 일정, 결과, 순위
-  lol_esports_list_schedules: a => (a.mode === 'schedule' || a.mode === 'result') && { h: 1 / 12, a: { mode: a.mode, league: 'lck', limit: 50 } },
-  lol_esports_list_team_standings: () => ({ h: 1 / 6, a: { short_name: 'lck' } }),
+  // 대회 일정, 결과, 순위
+  lol_esports_list_schedules: a => (a.mode === 'schedule' || a.mode === 'result') && (!a.league || LEAGUE.has(a.league)) && (!a.team_name || typeof a.team_name === 'string' && /^[\p{L}\p{N} .'’&!+():/#-]{1,40}$/u.test(a.team_name)) && { h: 1 / 12, a: { mode: a.mode, ...(a.league ? { league: a.league } : {}), ...(a.team_name ? { team_name: a.team_name, limit: 20 } : { limit: 50 }) } },
+  lol_esports_list_team_standings: a => LEAGUE.has(a.short_name) && { h: 1 / 6, a: { short_name: a.short_name } },
   // 전적 검색
   lol_get_summoner_profile: a => { const w = who1(a); return w && { h: 1 / 12, a: { ...w, desired_output_fields: ['data.summoner.{game_name,tagline,level,profile_image_url,updated_at}', 'data.summoner.ladder_rank.{rank,total}', 'data.summoner.league_stats[].tier_info.{division,lp,tier,tier_image_url}', 'data.summoner.league_stats[].{game_type,win,lose}', 'data.summoner.most_champions.{game_type,play,win,lose,season_id}', 'data.summoner.most_champions.champion_stats[].{id,champion_name,play,win,lose,kill,death,assist}'] } }; },
   lol_list_summoner_matches: a => { const w = who1(a); return w && { h: 1 / 12, a: { ...w, limit: 20, desired_output_fields: ['data.game_history'] } }; },
@@ -155,7 +156,7 @@ http.createServer(async (req, res) => {
       ups++; try { return send(200, { id: await DB.putFile(u.id, await raw(req, DB.FMAX), req.url.endsWith('?dm=1')) }); } finally { ups--; }
     }
     const b = await body(req, p === '/api/doc' ? 1500000 : 6000);
-    if (p === '/api/opgg' && PLAYER.has(b.tool) && !kept(b.tool, b.input)) { const k = 'rec' + ip, m = (hits.get(k) || 0) + 1; hits.set(k, m); if (m > 40) return send(429, { error: '검색을 너무 많이 했어요. 1분 뒤에 다시 해주세요.' }); }
+    if (p === '/api/opgg' && (PLAYER.has(b.tool) || b.tool === 'lol_esports_list_schedules' && b.input?.team_name) && !kept(b.tool, b.input)) { const k = 'rec' + ip, m = (hits.get(k) || 0) + 1; hits.set(k, m); if (m > 40) return send(429, { error: '검색을 너무 많이 했어요. 1분 뒤에 다시 해주세요.' }); }
     if (p === '/api/opgg') return send(200, { text: await opgg(b.tool, b.input) });
     if (!DB.on) return send(404, { error: '없는 주소예요.' });
     if (p === '/api/signup' || p === '/api/login') {
@@ -167,6 +168,7 @@ http.createServer(async (req, res) => {
     if (p === '/api/logout') { await DB.logout(t); if (t) bye(c => c.token === t); return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); }
     if (p === '/api/smite') return send(200, await smite(await DB.who(t), b));
     const u = await DB.who(t); if (!u) return send(401, { error: '로그인이 풀렸어요. 다시 로그인해 주세요.' });
+    if (p === '/api/fav') return send(200, { teams: b.op === 'set' ? await DB.favSet(u.id, b.teams) : await DB.fav(u.id) });
     if (p === '/api/leave') { await DB.leave(u.id, b.pw); bye(c => c.uid === u.id); spread({ gone: u.id }); return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); }
     if (p === '/api/report') { const r = await DB.report(u, String(b.uid || ''), b.why); if (r.ban) { bye(c => c.uid === b.uid); spread({ gone: b.uid }); } return send(200, r); }
     if (p === '/api/admin' || p === '/api/ban' || p === '/api/unban' || p === '/api/reset') {

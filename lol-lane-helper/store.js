@@ -27,6 +27,7 @@ function open() {
       ALTER TABLE users ADD COLUMN IF NOT EXISTS admin boolean NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS fresh boolean NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS banned timestamptz;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS fav jsonb;
       CREATE TABLE IF NOT EXISTS reports(target text NOT NULL REFERENCES users(id) ON DELETE CASCADE, who text NOT NULL REFERENCES users(id) ON DELETE CASCADE, why text NOT NULL, done boolean NOT NULL DEFAULT false, made timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(target, who));
       DELETE FROM sessions WHERE ends < now();`);
     await seed();
@@ -132,6 +133,13 @@ async function smRank(lv, uid) {
   const q = `SELECT m.uid AS u, p.data->>'n' AS n, m.w, m.l, m.s, m.bs, m.b, row_number() OVER (ORDER BY m.bs DESC, m.b ASC NULLS LAST, m.at)::int AS rank FROM smite m JOIN users u ON u.id=m.uid AND u.banned IS NULL LEFT JOIN docs p ON p.col='prof' AND p.uid=m.uid WHERE m.lv=$1`;
   const rows = (await pool.query(`SELECT * FROM (${q} AND m.bs>0) t ORDER BY rank LIMIT 20`, [lv])).rows, me = uid ? (await pool.query(`SELECT * FROM (${q}) t WHERE u=$2`, [lv, uid])).rows[0] || null : null; return { rows, me };
 }
+// 좋아하는 대회 팀 (본인만 본다)
+const fav = async uid => (await pool.query('SELECT fav FROM users WHERE id=$1', [uid])).rows[0]?.fav ?? null;
+async function favSet(uid, l) {
+  const s = (v, n) => typeof v === 'string' && v.length <= n && !/[\u0000-\u001f]/.test(v);
+  if (!Array.isArray(l) || l.length > 5 || l.some(t => !t || !/^\d{1,9}$/.test(t.id) || typeof t.id !== 'string' || !s(t.name, 40) || !t.name || !s(t.acronym, 12) || !s(t.image_url, 200)) || new Set(l.map(t => t.id)).size !== l.length) throw fail(400, '요청이 잘못됐어요.');
+  const v = l.map(t => ({ id: t.id, name: t.name, acronym: t.acronym, image_url: t.image_url })); await pool.query('UPDATE users SET fav=$1 WHERE id=$2', [JSON.stringify(v), uid]); return v;
+}
 const smDel = (lv, uid) => pool.query('DELETE FROM smite WHERE uid=$1 AND lv=$2', [uid, lv]);
 async function members() {
   return (await pool.query(`SELECT u.id, u.login, d.data->>'n' AS n, d.data->>'ic' AS ic, u.made, u.banned, coalesce(r.n,0)::int AS cnt, r.why FROM users u LEFT JOIN docs d ON d.col='prof' AND d.uid=u.id
@@ -202,4 +210,4 @@ async function set(user, col, uid, { data, rev, merge }, champs) {
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); if (e.code === '23505') throw fail(409, '이미 다른 사람이 쓰는 닉네임이에요.'); throw e; }
   finally { c.release(); }
 }
-module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, reset, members, putFile, getFile, hideR, smSave, smRank, smDel, FMAX, OPEN, LOCK, PRIV };
+module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, reset, members, putFile, getFile, hideR, smSave, smRank, smDel, fav, favSet, FMAX, OPEN, LOCK, PRIV };
