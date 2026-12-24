@@ -23,6 +23,7 @@ function open() {
       CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY, uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE, ends timestamptz NOT NULL);
       CREATE TABLE IF NOT EXISTS docs(col text NOT NULL, uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE, data jsonb NOT NULL, rev bigint NOT NULL DEFAULT 1, PRIMARY KEY(col, uid));
       CREATE TABLE IF NOT EXISTS files(id text PRIMARY KEY, uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE, type text NOT NULL, size int NOT NULL, data bytea NOT NULL, used boolean NOT NULL DEFAULT false, made timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE IF NOT EXISTS smite(uid text NOT NULL REFERENCES users(id) ON DELETE CASCADE, lv text NOT NULL, w int NOT NULL DEFAULT 0, l int NOT NULL DEFAULT 0, s int NOT NULL DEFAULT 0, bs int NOT NULL DEFAULT 0, b int, at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(uid,lv));
       ALTER TABLE users ADD COLUMN IF NOT EXISTS admin boolean NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS fresh boolean NOT NULL DEFAULT false;
       ALTER TABLE users ADD COLUMN IF NOT EXISTS banned timestamptz;
@@ -121,6 +122,17 @@ async function reset(uid) {
   const login = await tx(async c => { const u = (await c.query('SELECT login,admin FROM users WHERE id=$1 FOR UPDATE', [uid])).rows[0]; if (!u) throw fail(404, '없는 회원이에요.'); if (u.admin) throw fail(403, '관리자 비밀번호는 여기서 바꿀 수 없어요.'); await c.query('UPDATE users SET pass=$1, fresh=true WHERE id=$2', [h, uid]); await c.query('DELETE FROM sessions WHERE uid=$1', [uid]); return u.login; });
   tries.delete(login); return { login, pw: temp };
 }
+// 강타 싸움 기록. win: 이김, false: 짐, null: 무승부. d: 1400까지 남은 차이(강타로 이겼을 때만)
+async function smSave(uid, lv, win, d) {
+  const old = (await pool.query('SELECT b FROM smite WHERE uid=$1 AND lv=$2', [uid, lv])).rows[0];
+  await pool.query(`INSERT INTO smite AS x(uid,lv,w,l,s,bs,b) VALUES($1,$2,$3,$4,$3,$3,$5) ON CONFLICT(uid,lv) DO UPDATE SET w=x.w+$3, l=x.l+$4, s=CASE WHEN $4=1 THEN 0 ELSE x.s+$3 END, bs=greatest(x.bs,x.s+$3), b=least(x.b,$5), at=CASE WHEN x.s+$3>x.bs THEN now() ELSE x.at END`, [uid, lv, win === true ? 1 : 0, win === false ? 1 : 0, d]);
+  return d != null && (old?.b == null || d < old.b);
+}
+async function smRank(lv, uid) {
+  const q = `SELECT m.uid AS u, p.data->>'n' AS n, m.w, m.l, m.s, m.bs, m.b, row_number() OVER (ORDER BY m.bs DESC, m.b ASC NULLS LAST, m.at)::int AS rank FROM smite m JOIN users u ON u.id=m.uid AND u.banned IS NULL LEFT JOIN docs p ON p.col='prof' AND p.uid=m.uid WHERE m.lv=$1`;
+  const rows = (await pool.query(`SELECT * FROM (${q} AND m.bs>0) t ORDER BY rank LIMIT 20`, [lv])).rows, me = uid ? (await pool.query(`SELECT * FROM (${q}) t WHERE u=$2`, [lv, uid])).rows[0] || null : null; return { rows, me };
+}
+const smDel = (lv, uid) => pool.query('DELETE FROM smite WHERE uid=$1 AND lv=$2', [uid, lv]);
 async function members() {
   return (await pool.query(`SELECT u.id, u.login, d.data->>'n' AS n, d.data->>'ic' AS ic, u.made, u.banned, coalesce(r.n,0)::int AS cnt, r.why FROM users u LEFT JOIN docs d ON d.col='prof' AND d.uid=u.id
     LEFT JOIN (SELECT target, count(*) AS n, array_agg(why ORDER BY made) AS why FROM reports WHERE NOT done GROUP BY target) r ON r.target=u.id
@@ -190,4 +202,4 @@ async function set(user, col, uid, { data, rev, merge }, champs) {
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); if (e.code === '23505') throw fail(409, '이미 다른 사람이 쓰는 닉네임이에요.'); throw e; }
   finally { c.release(); }
 }
-module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, reset, members, putFile, getFile, hideR, FMAX, OPEN, LOCK, PRIV };
+module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, reset, members, putFile, getFile, hideR, smSave, smRank, smDel, FMAX, OPEN, LOCK, PRIV };

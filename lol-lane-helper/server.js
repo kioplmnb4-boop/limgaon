@@ -1,7 +1,7 @@
 // 롤 맞라인 도우미 서버. Node 20 이상에서 "npm install" 다음 "node server.js"로 켜져요.
 // 하는 일: 1) 페이지 보여주기  2) OP.GG 자료를 대신 받아서 잠깐 저장해 두기
 //         3) 회원가입, 로그인, 커뮤니티, 1대1 대화(DATABASE_URL이 있을 때. 저장은 store.js)
-const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib'), DB = require('./store');
+const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib'), DB = require('./store'), SM = require('./smcore');
 const PORT = process.env.PORT || 3000;
 const OPGG = process.env.OPGG_URL || 'https://mcp-api.op.gg/mcp';
 const HOUR = 36e5;
@@ -92,6 +92,24 @@ const changed = x => spread({ doc: x.k === 'prof' ? { ...x, data: DB.hideR(x.dat
 setInterval(() => { for (const c of live) try { c.res.write('data: {"hb":1}\n\n'); } catch {} }, 25000).unref();
 
 // ---------- 서버 ----------
+// 강타 싸움: 서버가 판을 만들어 주고, 끝나면 누른 시각으로 다시 계산해서 기록한다. 하다가 새 판을 시작하면 진 것으로 친다
+const games = new Map(); setInterval(() => { const n = Date.now(); for (const [k, g] of games) if (n - g.t0 > 36e5) games.delete(k); }, 6e5).unref();
+async function smite(u, b) {
+  const lv = String(b.lv || ''), bad = say => { throw Object.assign(new Error('smite'), { http: 400, say }); };
+  if (b.op === 'end') {
+    const g = games.get(u?.id); if (!g || g.id !== b.id) bad('이 판의 기록을 찾지 못했어요. 새 판을 시작해 주세요.');
+    const a = b.acts; let p = -1; if (!Array.isArray(a) || a.length > 200 || a.some(x => !Array.isArray(x) || !Number.isInteger(x[0]) || x[0] < p || x[0] > 6e4 || (p = x[0], x[1] !== 0 && x[1] !== 1))) bad('기록이 잘못됐어요.');
+    const r = SM.replay(g.g, a); if (Date.now() - g.t0 < 1800 + r.t - 600) bad('기록이 잘못됐어요.'); games.delete(u.id);
+    const best = await DB.smSave(u.id, g.g.lv, r.w === 'none' ? null : r.w !== 'foe', r.w === 'me' ? r.d : null); return { ...await DB.smRank(g.g.lv, u.id), best, w: r.w };
+  }
+  if (!Object.hasOwn(SM.LV, lv)) bad('요청이 잘못됐어요.');
+  if (b.op === 'rank') return DB.smRank(lv, u?.id);
+  if (!u) throw Object.assign(new Error('login'), { http: 401, say: '로그인이 필요해요.' });
+  if (b.op === 'del') { if (!u.own) throw Object.assign(new Error('own'), { http: 403, say: '관리자만 할 수 있어요.' }); await DB.smDel(lv, String(b.uid || '')); return DB.smRank(lv, u.id); }
+  if (b.op !== 'new') bad('요청이 잘못됐어요.');
+  const old = games.get(u.id); if (old) { games.delete(u.id); if (Date.now() - old.t0 > 1800) await DB.smSave(u.id, old.g.lv, false, null); }
+  const g = { id: require('crypto').randomBytes(9).toString('hex'), g: SM.make(lv), t0: Date.now() }; games.set(u.id, g); return { id: g.id, g: g.g };
+}
 const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
 const slowHits = new Map(); setInterval(() => slowHits.clear(), 6e5).unref();
 const body = (req, max) => new Promise((ok, no) => { const a = []; let n = 0; const bad = () => no(Object.assign(new Error('body'), { bad: true })); req.on('data', d => { n += d.length; if (n > max) { bad(); req.destroy(); } else a.push(d); }); req.on('end', () => { try { const j = JSON.parse(Buffer.concat(a).toString('utf8')); j && typeof j === 'object' ? ok(j) : bad(); } catch { bad(); } }); req.on('error', no); });
@@ -144,6 +162,7 @@ http.createServer(async (req, res) => {
     }
     const t = tokenOf(req), bye = f => { for (const c of live) if (f(c)) { live.delete(c); c.res.end(); } };
     if (p === '/api/logout') { await DB.logout(t); if (t) bye(c => c.token === t); return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); }
+    if (p === '/api/smite') return send(200, await smite(await DB.who(t), b));
     const u = await DB.who(t); if (!u) return send(401, { error: '로그인이 풀렸어요. 다시 로그인해 주세요.' });
     if (p === '/api/leave') { await DB.leave(u.id, b.pw); bye(c => c.uid === u.id); spread({ gone: u.id }); return send(200, { ok: true }, { 'Set-Cookie': cookie('', 0) }); }
     if (p === '/api/report') { const r = await DB.report(u, String(b.uid || ''), b.why); if (r.ban) { bye(c => c.uid === b.uid); spread({ gone: b.uid }); } return send(200, r); }
