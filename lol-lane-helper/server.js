@@ -89,7 +89,7 @@ const live = new Set();
 const say = (c, o) => { try { c.res.write(`data: ${JSON.stringify(o)}\n\n`); } catch {} };
 const spread = (o, lock) => { for (const c of live) if (!lock || c.uid) say(c, o); };
 const changed = x => spread({ doc: x.k === 'prof' ? { ...x, data: DB.hideR(x.data) } : x }, DB.LOCK.includes(x.k));
-setInterval(() => { for (const c of live) try { c.res.write(': \n\n'); } catch {} }, 25000).unref();
+setInterval(() => { for (const c of live) try { c.res.write('data: {"hb":1}\n\n'); } catch {} }, 25000).unref();
 
 // ---------- 서버 ----------
 const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
@@ -154,9 +154,9 @@ http.createServer(async (req, res) => {
     }
     if (p === '/api/room') { if (!['dm', 'dmx'].includes(b.topic) || JSON.stringify(b.data ?? null).length > 4096) return send(400, { error: '요청이 잘못됐어요.' }); spread({ room: { topic: b.topic, data: b.data, by: u.id, tab: String(b.tab || '').slice(0, 40) } }, true); return send(200, { ok: true }); }
     if (p === '/api/doc') {
-      const m = /^(posts|cmts|likes|ccmts|prof|dm|chat)\/(u[0-9a-f]{18})$/.exec(b.path || ''); if (!m) return send(400, { error: '요청이 잘못됐어요.' });
+      const m = /^(posts|cmts|likes|ccmts|prof|dm|chat|seen)\/(u[0-9a-f]{18})$/.exec(b.path || ''); if (!m) return send(400, { error: '요청이 잘못됐어요.' });
       if (b.op === 'get') return send(200, await DB.get(u, m[1], m[2]));
-      const r = await DB.set(u, m[1], m[2], { data: b.data, rev: +b.rev || 0, merge: b.op === 'merge' && m[1] === 'chat' }, CH); if (m[1] !== 'chat') changed({ k: m[1], id: m[2], ...r });
+      const r = await DB.set(u, m[1], m[2], { data: b.data, rev: +b.rev || 0, merge: b.op === 'merge' && m[1] === 'chat' }, CH); if (!DB.PRIV.includes(m[1])) changed({ k: m[1], id: m[2], ...r });
       return send(200, { rev: r.rev });
     }
     send(404, { error: '없는 주소예요.' });

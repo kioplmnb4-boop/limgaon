@@ -122,7 +122,7 @@ async function members() {
 }
 
 // ---------- 글, 댓글, 대화 ----------
-const OPEN = ['likes', 'ccmts', 'prof'], LOCK = ['posts', 'cmts', 'dm'], COLS = [...OPEN, ...LOCK];   // LOCK은 로그인한 사람만 읽는다
+const OPEN = ['likes', 'ccmts', 'prof'], LOCK = ['posts', 'cmts', 'dm'], COLS = [...OPEN, ...LOCK], PRIV = ['chat', 'seen'];   // LOCK은 로그인한 사람만 읽는다
 // 사진: DB에 둔다. 무료 DB가 가득 차지 않게 한 장, 한 사람, 전체 크기를 정해 둔다
 const FMAX = 10 * 1048576 + 64, FUSER = 100 * 1048576, FALL = 380 * 1048576, FID = /^[0-9a-f]{32}$/;
 const pics = v => { const f = arr(v, 4).filter(g => g && FID.test(g.i) && g.w > 0 && g.h > 0 && g.w <= 20000 && g.h <= 20000).map(g => ({ i: String(g.i), w: Math.round(g.w), h: Math.round(g.h) })); return f.length ? { f } : {}; };
@@ -147,6 +147,7 @@ function clean(col, d, champs, admin) {
   if (col === 'dm') return a(400, x => ({ i: str(x.i, 40), t: num(x.t), k: str(x.k, 40), v: str(x.v, 40), c: str(x.c, 3000), ...(FID.test(x.f) ? { f: String(x.f) } : {}) }));
   if (col === 'likes') return { ids: arr(d.ids, 400).map(x => str(x, 40)).filter(Boolean) };
   if (col === 'prof') { const pk = str(d.pk, 120); return { n: nickCheck(d.n, admin), ic: Object.hasOwn(champs, d.ic) ? d.ic : 'Jinx', t: num(d.t), ...riot(d.r), ...(admin ? { a: 1 } : {}), ...(/^[\w-]{40,50}\.[\w-]{40,50}$/.test(pk) ? { pk } : {}) }; }
+  if (col === 'seen') return { ids: arr(d.ids, 2000).map(x => str(x, 40)).filter(Boolean) };   // 이미 본 댓글 번호
   // chat: 나만 읽는 대화 열쇠와 읽음, 차단 표시
   const m = o => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => /^u[0-9a-f]{18}$/.test(k) && ['number', 'boolean'].includes(typeof v)).slice(0, 2000)), j = d.jwk || {};
   return { jwk: { kty: 'EC', crv: 'P-256', x: str(j.x, 60), y: str(j.y, 60), d: str(j.d, 60) }, read: m(d.read), block: m(d.block) };
@@ -156,14 +157,14 @@ async function all(user) {
   for (const r of (await pool.query('SELECT d.col,d.uid,d.data,d.rev FROM docs d JOIN users u ON u.id=d.uid WHERE d.col = ANY($1) AND u.banned IS NULL', [cols])).rows) o[r.col][r.uid] = [r.col === 'prof' && r.uid !== user?.id ? hideR(r.data) : r.data, +r.rev];
   return o;
 }
-const canRead = (user, col, uid) => col === 'chat' ? user?.id === uid : OPEN.includes(col) || LOCK.includes(col) && !!user;
+const canRead = (user, col, uid) => PRIV.includes(col) ? user?.id === uid : OPEN.includes(col) || LOCK.includes(col) && !!user;
 async function get(user, col, uid) {
   if (!canRead(user, col, uid)) throw fail(user ? 403 : 401, '로그인이 필요해요.');
   const r = (await pool.query('SELECT data,rev FROM docs WHERE col=$1 AND uid=$2', [col, uid])).rows[0]; return { data: (col === 'prof' && uid !== user?.id ? hideR(r?.data) : r?.data) ?? null, rev: +(r?.rev || 0) };
 }
 async function set(user, col, uid, { data, rev, merge }, champs) {
   if (!user) throw fail(401, '로그인이 풀렸어요. 다시 로그인해 주세요.');
-  if (!COLS.includes(col) && col !== 'chat' || !data || typeof data !== 'object') throw fail(400, '요청이 잘못됐어요.');
+  if (!COLS.includes(col) && !PRIV.includes(col) || !data || typeof data !== 'object') throw fail(400, '요청이 잘못됐어요.');
   const mine = user.id === uid; if (!mine && !(user.own && ['posts', 'cmts', 'ccmts'].includes(col))) throw fail(403, '내 글만 바꿀 수 있어요.');
   const c = await pool.connect();
   try {
@@ -183,4 +184,4 @@ async function set(user, col, uid, { data, rev, merge }, champs) {
   } catch (e) { await c.query('ROLLBACK').catch(() => {}); if (e.code === '23505') throw fail(409, '이미 다른 사람이 쓰는 닉네임이에요.'); throw e; }
   finally { c.release(); }
 }
-module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, members, putFile, getFile, hideR, FMAX, OPEN, LOCK };
+module.exports = { on: !!URL_, open, signup, login, who, logout, leave, all, get, set, report, ban, unban, members, putFile, getFile, hideR, FMAX, OPEN, LOCK, PRIV };
