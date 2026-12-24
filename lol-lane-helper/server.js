@@ -47,15 +47,17 @@ const open = () => opening ??= (async () => {
   session = { id: r.sid, v: r.result?.protocolVersion };
   await rpc('notifications/initialized', {}, true).catch(() => {});
 })().finally(() => { opening = null; });
+// OP.GG는 없는 소환사를 도구 오류나 연결 오류 어느 쪽으로든 알려준다
+const lost = (name, t) => PLAYER.has(name) && /not found/i.test(t || '') ? { http: 404, say: '그런 소환사를 찾지 못했어요. 닉네임과 태그를 다시 확인해 주세요.' } : null;
 async function callTool(name, args) {
   for (let i = 0; ; i++) {
     try {
       if (!session) await open();
       const { result } = await rpc('tools/call', { name, arguments: args });
       const t = result?.content?.find(x => x.type === 'text')?.text;
-      if (result?.isError || !t) throw Object.assign(new Error('tool'), { tool: true, ...(/not found/i.test(t || '') && PLAYER.has(name) ? { http: 404, say: '그런 소환사를 찾지 못했어요. 닉네임과 태그를 다시 확인해 주세요.' } : {}) });
+      if (result?.isError || !t) throw Object.assign(new Error('tool'), { tool: true, ...lost(name, t) });
       return t;
-    } catch (e) { if (e.tool || i) throw e; session = null; }
+    } catch (e) { const x = lost(name, e.message); if (x) throw Object.assign(e, x); if (e.tool || i) throw e; session = null; }
   }
 }
 // 한꺼번에 너무 많이 묻지 않게 3개씩만 보낸다
