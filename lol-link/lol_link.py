@@ -15,10 +15,37 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
-HERE = Path(__file__).resolve().parent
+EXE = getattr(sys, 'frozen', False)            # exe로 만든 것이면 True
+HERE = Path(sys.executable if EXE else __file__).resolve().parent
+DATA = Path(os.environ.get('LOCALAPPDATA') or HERE) / 'LolHelper'   # 창의 로그인 정보와 기록을 두는 곳
 PORT = 21987                                   # 사이트와 약속한 번호. 바꾸면 연결되지 않는다
 LANE = {'TOP': 'TOP', 'JUNGLE': 'JUNGLE', 'MIDDLE': 'MID', 'BOTTOM': 'ADC', 'UTILITY': 'SUP'}
 RIFT = 11                                      # 소환사의 협곡 지도 번호
+
+
+# ---------- 기록 ----------
+def say(text):
+    """exe는 검은 창이 없어서 파일에 적는다. 안 될 때 이 파일을 보면 된다"""
+    if sys.stdout:
+        print(text)
+    try:
+        DATA.mkdir(parents=True, exist_ok=True); f = DATA / '기록.txt'
+        if f.exists() and f.stat().st_size > 200_000:
+            f.unlink()
+        with f.open('a', encoding='utf-8') as h:
+            h.write(time.strftime('%m-%d %H:%M:%S  ') + text + '\n')
+    except OSError:
+        pass
+
+
+def alert(text):
+    """켜지 못했을 때 알림 창으로 알려 준다"""
+    say(text)
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, '롤 맞라인 도우미', 0x30)
+    except Exception:
+        pass
 
 
 # ---------- 설정 ----------
@@ -112,10 +139,10 @@ def read_game(players, name):
 
 class Watcher:
     """롤을 계속 보다가 바뀌면 사이트에 알린다"""
-    def __init__(self, folder='', live_port=2999, say=print):
+    def __init__(self, folder='', live_port=2999, say=say):
         self.folder, self.live_port, self.say = folder, live_port, say
         self.cv = threading.Condition(); self.v = int(time.time() * 10); self.game = 0; self.rift = True
-        self.now = {'phase': 'none'}; self.told = None; self.stop = False
+        self.now = {'phase': 'none'}; self.told = None; self.stop = False; self.seen = time.time()   # seen: 사이트가 마지막으로 물어본 때
 
     def put(self, st):
         """바뀐 것이 있을 때만 번호(v)를 올린다"""
@@ -176,8 +203,10 @@ class Watcher:
 
     def wait(self, v, sec=20):
         """사이트가 이미 아는 번호(v)면 바뀔 때까지 기다렸다가 알려 준다"""
+        self.seen = time.time()
         with self.cv:
             self.cv.wait_for(lambda: self.v != v, sec)
+            self.seen = time.time()
             return {**self.now, 'v': self.v}
 
 
@@ -240,31 +269,44 @@ def window(s):
     url = s['origin'] + '/?link=1#home'; exe = browser()
     if not exe:
         webbrowser.open(url); return None
-    k = scale(); home = Path(os.environ.get('LOCALAPPDATA', str(HERE))) / 'LolHelper' / 'window'
+    k = scale(); home = DATA / 'window'
     return subprocess.Popen([exe, f'--app={url}', f'--window-size={round(s["w"] / k)},{round(s["h"] / k)}', f'--user-data-dir={home}',
                              '--no-first-run', '--no-default-browser-check', '--disable-background-mode'])
 
 
 def main():
-    s = settings(); print('롤 맞라인 도우미 - 롤 연동'); print('사이트:', s['origin']); print()
-    w = Watcher(s['lol'])
-    try:
-        srv = server(w, s['origin'])
-    except OSError:
-        print('이미 켜져 있어요. 창만 새로 열게요.'); window(s); return
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    threading.Thread(target=w.run, daemon=True).start()
-    p = window(s); t = time.time()
-    print(f'{s["w"]}x{s["h"]} 창을 열었어요. 이 검은 창은 끄지 말고 그대로 두세요.' if p else '브라우저를 열었어요. 이 검은 창은 끄지 말고 그대로 두세요.')
-    try:
-        if p:
-            p.wait()
-        if not p or time.time() - t < 5:           # 이미 열려 있던 창에 합쳐진 경우
-            while True: time.sleep(1)
-    except KeyboardInterrupt:
-        pass
-    w.stop = True; print('창이 닫혀서 프로그램도 끝낼게요.')
+    s = settings(); say(f'켰어요. 사이트: {s["origin"]}')
+    w = Watcher(s['lol']); srv = None
+
+    def serve():
+        """사이트에 답할 준비를 한다. 먼저 켠 프로그램이 있으면 None"""
+        try:
+            v = server(w, s['origin'])
+        except OSError:
+            return None
+        for f in (v.serve_forever, w.run):
+            threading.Thread(target=f, daemon=True).start()
+        return v
+
+    srv = serve(); p = window(s); t = time.time(); closed = 0
+    say(f'{s["w"]}x{s["h"]} 창을 열었어요.' if p else 'Edge나 크롬을 못 찾아서 기본 브라우저로 열었어요.')
+    while True:
+        time.sleep(1); srv = srv or serve()
+        if p and p.poll() is None:                 # 창이 열려 있다
+            continue
+        closed = closed or time.time()
+        if not srv:                                # 먼저 켠 프로그램이 창을 맡았다
+            say('이미 켜져 있어서 창만 새로 열었어요.'); return
+        if p and closed - t >= 8:
+            break
+        # 전에 열어 둔 창에 합쳐지면 닫혔는지 바로 알 수 없다. 사이트가 10분 동안 안 물어보면 끝낸다
+        if time.time() - w.seen > 600:
+            break
+    w.stop = True; say('창이 닫혀서 프로그램도 끝낼게요.')
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as e:
+        alert(f'켜지 못했어요.\n{type(e).__name__}: {e}'); sys.exit(1)
