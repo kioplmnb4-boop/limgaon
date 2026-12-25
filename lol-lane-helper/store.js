@@ -4,6 +4,8 @@ const scrypt = promisify(crypto.scrypt), DAY = 864e5;
 const URL_ = process.env.DATABASE_URL || '', ADMIN_PW = process.env.ADMIN_PW || '';
 const BAN_AT = 2;                 // 서로 다른 사람 몇 명이 신고하면 정지할지
 const WHY = ['욕설, 비방', '도배, 광고', '사기, 사칭', '부적절한 글이나 닉네임', '기타'];
+// 같은 코드로 사이트를 하나 더 열 때 쓴다. DB_NAME을 적으면 같은 DB 주소 안에 그 이름의 DB를 따로 만들어서 회원과 글이 섞이지 않는다
+const DB_NAME = process.env.DB_NAME || '';
 let pool = null, ready = null;
 const fail = (code, say) => Object.assign(new Error(say), { code, say, http: code });
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
@@ -14,9 +16,16 @@ const arr = (v, n) => Array.isArray(v) ? v.slice(-n) : [];
 function open() {
   if (!URL_) return Promise.resolve(false);
   return ready ??= (async () => {
-    const { Pool } = require('pg');
+    const { Pool, Client } = require('pg');
+    if (DB_NAME && !/^[a-z][a-z0-9_]{0,30}$/.test(DB_NAME)) throw new Error('DB_NAME은 영어 소문자, 숫자, _ 로 써주세요.');
     // Render 바깥 주소로 붙을 때만 암호 연결을 켠다. Neon 주소에는 sslmode가 이미 적혀 있다
-    pool ??= new Pool({ connectionString: URL_, max: 5, idleTimeoutMillis: 20000, connectionTimeoutMillis: 15000, ...(/\.render\.com/.test(URL_) && !/sslmode=/.test(URL_) ? { ssl: true } : {}) });
+    const ssl = /\.render\.com/.test(URL_) && !/sslmode=/.test(URL_) ? { ssl: true } : {};
+    if (DB_NAME && !pool) {
+      const c = new Client({ connectionString: URL_, connectionTimeoutMillis: 15000, ...ssl }); c.on('error', () => {});
+      try { await c.connect(); if (!(await c.query('SELECT 1 FROM pg_database WHERE datname=$1', [DB_NAME])).rowCount) await c.query(`CREATE DATABASE "${DB_NAME}"`).catch(e => { if (e.code !== '42P04' && e.code !== '23505') throw e; }); } finally { await c.end().catch(() => {}); }
+    }
+    const own = () => { const u = new URL(URL_); u.pathname = '/' + DB_NAME; return u.href; };
+    pool ??= new Pool({ connectionString: DB_NAME ? own() : URL_, max: 5, idleTimeoutMillis: 20000, connectionTimeoutMillis: 15000, ...ssl });
     pool.on('error', e => console.error('DB 연결이 끊겼어요:', e.message));
     await pool.query(`
       CREATE TABLE IF NOT EXISTS users(id text PRIMARY KEY, login text UNIQUE NOT NULL, pass text NOT NULL, nick text UNIQUE NOT NULL, made timestamptz NOT NULL DEFAULT now());
@@ -160,7 +169,7 @@ async function members() {
 // ---------- 글, 댓글, 대화 ----------
 const OPEN = ['likes', 'ccmts', 'prof'], LOCK = ['posts', 'cmts', 'dm'], COLS = [...OPEN, ...LOCK], PRIV = ['chat', 'seen'];   // LOCK은 로그인한 사람만 읽는다
 // 사진: DB에 둔다. 무료 DB가 가득 차지 않게 한 장, 한 사람, 전체 크기를 정해 둔다
-const FMAX = 10 * 1048576 + 64, FUSER = 100 * 1048576, FALL = 380 * 1048576, FID = /^[0-9a-f]{32}$/;
+const FMAX = 10 * 1048576 + 64, FALL = (+process.env.FILE_MB || 380) * 1048576, FUSER = Math.min(100 * 1048576, FALL), FID = /^[0-9a-f]{32}$/;
 const pics = v => { const f = arr(v, 4).filter(g => g && FID.test(g.i) && g.w > 0 && g.h > 0 && g.w <= 20000 && g.h <= 20000).map(g => ({ i: String(g.i), w: Math.round(g.w), h: Math.round(g.h) })); return f.length ? { f } : {}; };
 const picIds = d => new Set(arr(d?.items, 400).flatMap(x => Array.isArray(x?.f) ? x.f.map(g => g.i) : x?.f ? [x.f] : []));
 function sniff(b) { const s = b.toString('latin1', 0, 12); return s.startsWith('GIF8') ? 'image/gif' : s.startsWith('\x89PNG') ? 'image/png' : s.startsWith('\xff\xd8\xff') ? 'image/jpeg' : s.startsWith('RIFF') && s.slice(8) === 'WEBP' ? 'image/webp' : ''; }
@@ -168,7 +177,7 @@ async function putFile(uid, b, dm) {
   const type = dm ? 'bin' : sniff(b); if (!type || b.length < 20) throw fail(400, '사진이나 GIF만 올릴 수 있어요.');
   await pool.query(`DELETE FROM files WHERE NOT used AND made<now()-interval '2 hours'`);
   const s = (await pool.query('SELECT coalesce(sum(size),0)::bigint AS a, coalesce(sum(size) FILTER (WHERE uid=$1),0)::bigint AS u FROM files', [uid])).rows[0];
-  if (+s.u + b.length > FUSER) throw fail(400, '한 사람이 올릴 수 있는 사진은 모두 합쳐 100MB까지예요. 예전 사진을 지워 주세요.');
+  if (+s.u + b.length > FUSER) throw fail(400, `한 사람이 올릴 수 있는 사진은 모두 합쳐 ${Math.round(FUSER / 1048576)}MB까지예요. 예전 사진을 지워 주세요.`);
   if (+s.a + b.length > FALL) throw fail(400, '사이트의 사진 저장 공간이 가득 찼어요. 관리자에게 알려 주세요.');
   const id = crypto.randomBytes(16).toString('hex'); await pool.query('INSERT INTO files(id,uid,type,size,data) VALUES($1,$2,$3,$4,$5)', [id, uid, type, b.length, b]); return id;
 }
