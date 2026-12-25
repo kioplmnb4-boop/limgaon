@@ -1,6 +1,7 @@
 # 시험용 가짜 롤: 클라이언트(lockfile, https)와 게임 중 주소를 흉내 낸다. 포트와 응답은 G를 바꿔 조절
-import http.server,ssl,threading,json,base64,subprocess,os
-subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout','/tmp/fl.key','-out','/tmp/fl.crt','-days','2','-subj','/CN=rclient'],capture_output=True)
+import http.server,ssl,threading,json,base64,subprocess,os,tempfile
+TD=tempfile.gettempdir().replace('\\','/')+'/'
+subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-keyout',TD+'fl.key','-out',TD+'fl.crt','-days','2','-subj','/CN=rclient'],capture_output=True,env={**os.environ,'MSYS_NO_PATHCONV':'1','MSYS2_ARG_CONV_EXCL':'*'})
 G={'phase':'None','session':None,'map':11,'live':None,'me':'나야#KR1','livemap':11,'hits':[]}
 def mk(port,pw):
     class H(http.server.BaseHTTPRequestHandler):
@@ -12,7 +13,7 @@ def mk(port,pw):
             elif G['live'] is not None: r={'/liveclientdata/gamestats':{'gameMode':'CLASSIC','mapNumber':G['livemap'],'gameTime':12.3},'/liveclientdata/playerlist':G['live'],'/liveclientdata/activeplayername':G['me']}.get(s.path)
             b=json.dumps(r).encode();s.send_response(200 if r is not None else 404);s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)
         do_POST=do_PATCH=do_PUT=do_DELETE=do_GET
-    h=http.server.ThreadingHTTPServer(('127.0.0.1',port),H);c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain('/tmp/fl.crt','/tmp/fl.key');h.socket=c.wrap_socket(h.socket,server_side=True);threading.Thread(target=h.serve_forever,daemon=True).start();return h
+    h=http.server.ThreadingHTTPServer(('127.0.0.1',port),H);c=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);c.load_cert_chain(TD+'fl.crt',TD+'fl.key');h.socket=c.wrap_socket(h.socket,server_side=True);threading.Thread(target=h.serve_forever,daemon=True).start();return h
 def client(folder,port=8411,pw='pw123'):
     os.makedirs(folder,exist_ok=True);open(folder+'/lockfile','w').write(f'LeagueClient:1:{port}:{pw}:https');return mk(port,pw)
 def live(port=8412): return mk(port,None)
