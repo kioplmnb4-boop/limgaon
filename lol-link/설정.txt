@@ -1,0 +1,10 @@
+﻿# 롤 연동 설정. = 뒤만 고치세요.
+
+# 창에 띄울 사이트 주소
+site=https://lolhelper-kr.onrender.com
+
+# 창 크기
+size=1600x900
+
+# 롤을 못 찾을 때만 롤이 깔린 폴더를 적으세요. 예: D:\Games\League of Legends
+lol=

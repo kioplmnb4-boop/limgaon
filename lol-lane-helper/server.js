@@ -141,7 +141,7 @@ let ups = 0;
 const tokenOf = req => /(?:^|;\s*)lol_s=([\w-]{43})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
 // 페이지에 원래 들어 있는 스크립트만 실행되게 한다. 누가 글에 몰래 코드를 넣어도 브라우저가 막는다
 const HASH = [...String(FILES['index.html'].b).matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${require('crypto').createHash('sha256').update(m[1]).digest('base64')}'`).join(' ');
-const CSP = ["default-src 'self'", `script-src ${HASH}`, "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net", "font-src https://cdn.jsdelivr.net data:", "img-src 'self' data: blob: https://*.op.gg https://opgg-static.akamaized.net", "connect-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'self'"].join('; ');
+const CSP = ["default-src 'self'", `script-src ${HASH}`, "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net", "font-src https://cdn.jsdelivr.net data:", "img-src 'self' data: blob: https://*.op.gg https://opgg-static.akamaized.net", "connect-src 'self' blob: http://127.0.0.1:21987", "frame-ancestors 'none'", "base-uri 'none'", "object-src 'none'", "form-action 'self'"].join('; ');
 const SAFE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=15552000', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Content-Security-Policy': CSP };
 let sawIp = false;
 http.createServer(async (req, res) => {

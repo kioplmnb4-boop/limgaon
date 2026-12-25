@@ -1,0 +1,270 @@
+"""롤 맞라인 도우미 - 롤 연동 프로그램
+
+하는 일
+ 1. 내 PC에 켜진 롤 클라이언트에게 "지금 픽창이야? 누가 뭘 골랐어?"를 물어본다.
+ 2. 그 답을 1600x900 창에 띄운 사이트에 알려 준다. 사이트가 픽을 자동으로 채운다.
+
+지키는 것
+ - 읽기만 한다. 픽, 밴, 수락 같은 것을 대신 누르지 않는다.
+ - 게임 메모리를 읽지 않는다. 라이엇이 PC 안에서만 열어 주는 주소(127.0.0.1)만 쓴다.
+ - 소환사 이름은 사이트로 보내지 않는다. 챔피언과 포지션만 보낸다.
+ - 설정.txt에 적은 사이트만 이 프로그램에 물어볼 수 있다.
+"""
+import base64, http.client, json, os, re, ssl, subprocess, sys, threading, time, webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+
+HERE = Path(__file__).resolve().parent
+PORT = 21987                                   # 사이트와 약속한 번호. 바꾸면 연결되지 않는다
+LANE = {'TOP': 'TOP', 'JUNGLE': 'JUNGLE', 'MIDDLE': 'MID', 'BOTTOM': 'ADC', 'UTILITY': 'SUP'}
+RIFT = 11                                      # 소환사의 협곡 지도 번호
+
+
+# ---------- 설정 ----------
+def settings():
+    s = {'site': 'https://lolhelper-kr.onrender.com', 'lol': '', 'size': '1600x900'}
+    try:
+        for line in (HERE / '설정.txt').read_text(encoding='utf-8-sig').splitlines():
+            k, eq, v = line.partition('=')
+            if eq and k.strip() in s and v.strip():
+                s[k.strip()] = v.strip()
+    except OSError:
+        pass
+    u = urlsplit(s['site'])
+    s['origin'] = f'{u.scheme}://{u.netloc}'
+    m = re.fullmatch(r'(\d{3,4})\s*[xX*]\s*(\d{3,4})', s['size'])
+    s['w'], s['h'] = (int(m[1]), int(m[2])) if m else (1600, 900)
+    return s
+
+
+# ---------- 롤 클라이언트에게 묻기 ----------
+def ask(port, path, password=None, wait=2):
+    """내 PC의 롤에게 물어본다. 답이 없거나 틀리면 None"""
+    # 롤이 스스로 만든 인증서를 써서 확인을 건너뛴다. 상대가 항상 내 PC(127.0.0.1)라서 밖으로 나가지 않는다
+    tls = ssl.create_default_context(); tls.check_hostname = False; tls.verify_mode = ssl.CERT_NONE
+    c = http.client.HTTPSConnection('127.0.0.1', port, timeout=wait, context=tls)
+    try:
+        h = {'Accept': 'application/json'}
+        if password:
+            h['Authorization'] = 'Basic ' + base64.b64encode(f'riot:{password}'.encode()).decode()
+        c.request('GET', path, headers=h)
+        r = c.getresponse(); body = r.read()
+        return json.loads(body) if r.status == 200 else None
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    finally:
+        c.close()
+
+
+def lol_folders(extra=''):
+    """롤이 깔린 폴더를 찾는다"""
+    out = [extra] if extra else []
+    data = Path(os.environ.get('ProgramData', r'C:\ProgramData')) / 'Riot Games'
+    try:
+        out += list(json.loads((data / 'RiotClientInstalls.json').read_text(encoding='utf-8')).get('associated_client', {}))
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        t = (data / 'Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml').read_text(encoding='utf-8')
+        m = re.search(r'product_install_full_path:\s*"?([^"\r\n]+)', t)
+        out += [m[1].strip()] if m else []
+    except OSError:
+        pass
+    out += [rf'{d}:\Riot Games\League of Legends' for d in 'CDEFG']
+    return out
+
+
+def lockfile(extra=''):
+    """클라이언트가 켜지면 폴더에 lockfile이 생긴다. 안에 번호와 비밀번호가 적혀 있다 (이름:번호:포트:비밀번호:https)"""
+    for f in lol_folders(extra):
+        try:
+            p = (Path(f) / 'lockfile').read_text(encoding='utf-8').strip().split(':')
+            if len(p) == 5 and p[0].startswith('LeagueClient'):
+                return int(p[2]), p[3]
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def read_select(s):
+    """픽창 -> 챔피언 번호와 포지션만 남긴다"""
+    def one(p):
+        return {'c': p.get('championId') or p.get('championPickIntent') or 0, 'r': LANE.get(str(p.get('assignedPosition') or '').upper(), '')}
+    mine = s.get('myTeam') or []; me = s.get('localPlayerCellId')
+    my = next((p for p in mine if p.get('cellId') == me), None)
+    return {'phase': 'select', 'me': one(my) if my else {'c': 0, 'r': ''},
+            'ally': [one(p) for p in mine if p is not my], 'foe': [one(p) for p in s.get('theirTeam') or []]}
+
+
+def read_game(players, name):
+    """게임 중 -> 열 명의 챔피언과 실제 포지션. 이름은 내가 누구인지 찾을 때만 쓰고 버린다"""
+    def one(p):
+        return {'c': str(p.get('rawChampionName') or '').rsplit('_', 1)[-1], 'r': LANE.get(str(p.get('position') or '').upper(), '')}
+    def is_me(p):
+        return name and name in (p.get('riotId'), p.get('summonerName'), p.get('riotIdGameName'))
+    my = next((p for p in players if is_me(p)), None)
+    if not my:
+        return None
+    return {'phase': 'game', 'me': one(my), 'ally': [one(p) for p in players if p is not my and p.get('team') == my.get('team')],
+            'foe': [one(p) for p in players if p.get('team') != my.get('team')]}
+
+
+class Watcher:
+    """롤을 계속 보다가 바뀌면 사이트에 알린다"""
+    def __init__(self, folder='', live_port=2999, say=print):
+        self.folder, self.live_port, self.say = folder, live_port, say
+        self.cv = threading.Condition(); self.v = int(time.time() * 10); self.game = 0; self.rift = True
+        self.now = {'phase': 'none'}; self.told = None; self.stop = False
+
+    def put(self, st):
+        """바뀐 것이 있을 때만 번호(v)를 올린다"""
+        old = self.now
+        if st['phase'] in ('select', 'game'):
+            # 새 픽창이거나, 픽창 없이 바로 시작한 게임이면 새 판으로 친다
+            if old['phase'] not in ('select', 'game', 'load') or (st['phase'] == 'select' and old['phase'] == 'game'):
+                self.game += 1
+            st['s'] = f'{self.start}-{self.game}'
+        if st != old:
+            with self.cv:
+                self.now = st; self.v += 1; self.cv.notify_all()
+        if st['phase'] != self.told:
+            self.told = st['phase']
+            self.say({'none': '롤 클라이언트를 기다리는 중이에요. 롤을 켜 주세요.', 'client': '롤 클라이언트와 연결됐어요. 픽창을 기다리는 중이에요.', 'select': '픽창이 열렸어요. 사이트에 픽을 보내고 있어요.',
+                      'load': '게임을 불러오는 중이에요.', 'game': '게임이 시작됐어요. 열 명의 챔피언과 포지션을 보냈어요.', 'other': '소환사의 협곡이 아니라서 이번 판은 쉬어요.'}[st['phase']])
+
+    start = f'{int(time.time())}'
+
+    def look(self):
+        """지금 상태를 한 번 본다. 다음에 볼 때까지 쉴 시간(초)을 돌려준다"""
+        key = lockfile(self.folder)
+        phase = ask(key[0], '/lol-gameflow/v1/gameflow-phase', key[1]) if key else None
+        if phase == 'ChampSelect':
+            if self.now['phase'] not in ('select', 'other'):
+                g = ask(key[0], '/lol-gameflow/v1/session', key[1]) or {}
+                m = (g.get('map') or {}).get('id') or ((g.get('gameData') or {}).get('queue') or {}).get('mapId')
+                self.rift = m in (None, 0, RIFT)
+            if not self.rift:
+                self.put({'phase': 'other'}); return 3
+            s = ask(key[0], '/lol-champ-select/v1/session', key[1])
+            if s and s.get('myTeam'):
+                self.put(read_select(s))
+            return 0.8
+        # 게임 중에는 클라이언트가 꺼져 있을 수도 있어서 게임에 직접 물어본다
+        if phase in ('GameStart', 'InProgress', 'Reconnect') or phase is None:
+            stats = ask(self.live_port, '/liveclientdata/gamestats', wait=1)
+            if stats:
+                if stats.get('mapNumber') not in (None, 0, RIFT):
+                    self.put({'phase': 'other'}); return 5
+                st = read_game(ask(self.live_port, '/liveclientdata/playerlist') or [], ask(self.live_port, '/liveclientdata/activeplayername'))
+                if st:
+                    self.put(st); return 5
+            if phase and self.now['phase'] in ('select', 'load', 'game'):
+                self.put({**self.now, 'phase': 'load'}); return 2
+            if phase and self.now['phase'] == 'other':
+                return 3
+        self.put({'phase': 'client' if phase else 'none'})
+        return 1.5 if phase else 3
+
+    def run(self):
+        while not self.stop:
+            try:
+                rest = self.look()
+            except Exception as e:                 # 롤이 답하는 모양이 바뀌어도 프로그램이 꺼지지 않게 한다
+                self.say(f'잠깐 문제가 있었어요: {type(e).__name__} {e}'); rest = 5
+            time.sleep(rest)
+
+    def wait(self, v, sec=20):
+        """사이트가 이미 아는 번호(v)면 바뀔 때까지 기다렸다가 알려 준다"""
+        with self.cv:
+            self.cv.wait_for(lambda: self.v != v, sec)
+            return {**self.now, 'v': self.v}
+
+
+# ---------- 사이트에 알려 주기 ----------
+def server(w, origin, port=PORT):
+    class H(BaseHTTPRequestHandler):
+        protocol_version = 'HTTP/1.1'
+        def log_message(self, *a): pass
+        def ok(self):
+            # 다른 사이트가 몰래 물어보지 못하게, 설정한 사이트에서 온 요청에만 답한다
+            return self.headers.get('Origin') == origin and self.headers.get('Host') in (f'127.0.0.1:{port}', f'localhost:{port}')
+        def send(self, code, obj=None, extra=()):
+            b = json.dumps(obj).encode() if obj is not None else b''
+            self.send_response(code); self.send_header('Content-Length', str(len(b))); self.send_header('Cache-Control', 'no-store'); self.send_header('Vary', 'Origin')
+            if code != 403:
+                self.send_header('Access-Control-Allow-Origin', origin)
+            if b:
+                self.send_header('Content-Type', 'application/json')
+            for k, v in extra:
+                self.send_header(k, v)
+            self.end_headers(); self.wfile.write(b)
+        def do_OPTIONS(self):
+            self.send(204, None, [('Access-Control-Allow-Methods', 'GET'), ('Access-Control-Allow-Private-Network', 'true')]) if self.ok() else self.send(403)
+        def do_GET(self):
+            u = urlsplit(self.path)
+            if not self.ok(): return self.send(403)
+            if u.path != '/state': return self.send(404, {})
+            try: v = int(parse_qs(u.query).get('v', ['0'])[0])
+            except ValueError: v = 0
+            try: self.send(200, w.wait(v))
+            except OSError: pass                   # 기다리는 동안 창을 닫은 경우
+    class S(ThreadingHTTPServer):
+        daemon_threads = True; allow_reuse_address = os.name != 'nt'
+    return S(('127.0.0.1', port), H)
+
+
+# ---------- 창 ----------
+def browser():
+    """윈도우에 원래 있는 Edge를 주소창 없는 창으로 쓴다. 없으면 크롬"""
+    roots = [os.environ.get(k) for k in ('ProgramFiles(x86)', 'ProgramFiles', 'LOCALAPPDATA')]
+    for rel in (r'Microsoft\Edge\Application\msedge.exe', r'Google\Chrome\Application\chrome.exe'):
+        for r in roots:
+            if r and (Path(r) / rel).is_file():
+                return str(Path(r) / rel)
+    return None
+
+
+def scale():
+    """윈도우 화면 배율. 150%면 1.5"""
+    try:
+        import ctypes
+        ctypes.windll.user32.SetProcessDPIAware()
+        return max(1.0, ctypes.windll.user32.GetDpiForSystem() / 96)
+    except Exception:
+        return 1.0
+
+
+def window(s):
+    """1600x900 창을 연다. 그 창이 닫힐 때까지 기다릴 수 있게 돌려준다"""
+    url = s['origin'] + '/?link=1#home'; exe = browser()
+    if not exe:
+        webbrowser.open(url); return None
+    k = scale(); home = Path(os.environ.get('LOCALAPPDATA', str(HERE))) / 'LolHelper' / 'window'
+    return subprocess.Popen([exe, f'--app={url}', f'--window-size={round(s["w"] / k)},{round(s["h"] / k)}', f'--user-data-dir={home}',
+                             '--no-first-run', '--no-default-browser-check', '--disable-background-mode'])
+
+
+def main():
+    s = settings(); print('롤 맞라인 도우미 - 롤 연동'); print('사이트:', s['origin']); print()
+    w = Watcher(s['lol'])
+    try:
+        srv = server(w, s['origin'])
+    except OSError:
+        print('이미 켜져 있어요. 창만 새로 열게요.'); window(s); return
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=w.run, daemon=True).start()
+    p = window(s); t = time.time()
+    print(f'{s["w"]}x{s["h"]} 창을 열었어요. 이 검은 창은 끄지 말고 그대로 두세요.' if p else '브라우저를 열었어요. 이 검은 창은 끄지 말고 그대로 두세요.')
+    try:
+        if p:
+            p.wait()
+        if not p or time.time() - t < 5:           # 이미 열려 있던 창에 합쳐진 경우
+            while True: time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    w.stop = True; print('창이 닫혀서 프로그램도 끝낼게요.')
+
+
+if __name__ == '__main__':
+    main()
