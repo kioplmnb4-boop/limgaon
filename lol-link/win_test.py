@@ -1,0 +1,66 @@
+"""진짜 윈도우에서 exe를 켜 보는 시험 (깃허브 윈도우에서만 쓴다)"""
+import ctypes, ctypes.wintypes as W, glob, http.client, json, os, subprocess, sys, time
+sys.stdout.reconfigure(encoding='utf-8'); os.environ['PATH'] += r';C:\Program Files\Git\usr\bin;C:\Program Files\Git\mingw64\bin'
+import fake_lol as F
+from PIL import ImageGrab
+U = ctypes.windll.user32; U.SetProcessDPIAware(); OUT = 'out'; bad = 0
+def ok(n, c, x=''):
+    global bad; bad += not c; print('통과' if c else '실패 <<<<', n, x, flush=True)
+def shot(n): ImageGrab.grab().save(f'{OUT}/{n}.png')
+def wins():
+    r = []
+    @ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    def f(h, _):
+        if U.IsWindowVisible(h):
+            t = ctypes.create_unicode_buffer(300); U.GetWindowTextW(h, t, 300); c = ctypes.create_unicode_buffer(100); U.GetClassNameW(h, c, 100)
+            if c.value == 'Chrome_WidgetWin_1' and t.value: q = W.RECT(); U.GetWindowRect(h, ctypes.byref(q)); r.append((h, t.value, (q.left, q.top, q.right, q.bottom)))
+        return True
+    U.EnumWindows(f, 0); return r
+def procs(): return subprocess.run(['tasklist', '/fi', 'imagename eq lol_link.exe', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.count('lol_link.exe')
+def state():
+    c = http.client.HTTPConnection('127.0.0.1', 21987, timeout=30); c.request('GET', '/state?v=0', headers={'Origin': 'https://lolhelper-kr.onrender.com'}); return json.loads(c.getresponse().read())
+def until(f, n=60):
+    for _ in range(n * 2):
+        try:
+            if f(): return True
+        except Exception: pass
+        time.sleep(.5)
+    return False
+def text():
+    """창에 보이는 글자를 읽는다"""
+    import uiautomation as A
+    w = A.WindowControl(searchDepth=1, SubName='롤 맞라인'); out = []
+    def go(c, d=0):
+        if d > 24: return
+        for x in c.GetChildren():
+            if x.Name: out.append(x.Name)
+            go(x, d + 1)
+    go(w); return '\n'.join(out)
+def press(name, exact=True):
+    import uiautomation as A
+    for root in A.GetRootControl().GetChildren():
+        b = root.ButtonControl(searchDepth=30, **({'Name': name} if exact else {'SubName': name}))
+        if b.Exists(2, .3): b.Click(simulateMove=False); return True
+    return False
+
+print('화면', U.GetSystemMetrics(0), U.GetSystemMetrics(1), '배율', U.GetDpiForSystem() / 96)
+F.client(r'C:\Riot Games\League of Legends'); F.live(2999)
+exe = os.path.abspath('dist/lol_link.exe'); print('크기', os.path.getsize(exe) // 1024, 'KB')
+p = subprocess.Popen([exe]); ok('사이트에 답함', until(lambda: state()['phase'] == 'client', 40), state())
+ok('창이 뜸', until(lambda: any('롤 맞라인' in x[1] for x in wins()), 120), wins()); time.sleep(6); shot('1')
+w = [x for x in wins() if '롤 맞라인' in x[1]]
+if w: l, t, r, b = w[0][2]; ok('1600x900', abs(r - l - 1600) <= 16 and abs(b - t - 900) <= 16, (r - l, b - t))
+ok('검은 창 없음', not any('lol_link' in x[1] for x in wins()))
+ok('연결하기 누르기', press('연결하기')); time.sleep(3); shot('2')
+ok('허용 누르기', press('Allow') or press('허용')); time.sleep(4); shot('3'); T = text(); ok('롤과 연결됨', '롤과 연결됐어요' in T, T[:300] if '롤과 연결됐어요' not in T else '')
+F.G.update(phase='ChampSelect', session=F.sel(['Jinx', 'Garen', 'LeeSin', 'Ahri', 'Thresh'], ['Caitlyn', 'Darius', 'Lulu', 'Zed', ''])); time.sleep(9); shot('4'); T = text(); ok('픽창', '픽창을 받고' in T and '상대 4명' in T)
+F.G.update(phase='InProgress', live=F.pl('ORDER', [('Jinx', 'BOTTOM', '나야#KR1'), ('Garen', 'TOP', 'a#1'), ('LeeSin', 'JUNGLE', 'b#1'), ('Ahri', 'MIDDLE', 'c#1'), ('Thresh', 'UTILITY', 'd#1')]) + F.pl('CHAOS', [('Darius', 'TOP', 'e#1'), ('Vi', 'JUNGLE', 'f#1'), ('Zed', 'MIDDLE', 'g#1'), ('Caitlyn', 'BOTTOM', 'h#1'), ('Lulu', 'UTILITY', 'i#1')]))
+time.sleep(14); shot('5'); T = text(); ok('게임 확정', '확정했어요' in T and '게임에서 확인함' in T)
+n = procs(); q = subprocess.Popen([exe]); time.sleep(14); shot('6'); ok('두 번 켜도 프로그램은 하나', q.poll() is not None and procs() == n, (n, procs()))
+for x in wins():
+    if '롤 맞라인' in x[1]: U.PostMessageW(x[0], 0x10, 0, 0)
+ok('창을 닫으면 끝남', until(lambda: procs() == 0, 30), (procs(), wins()))
+subprocess.Popen([exe]); ok('다시 켜기', until(lambda: state()['phase'] == 'game', 60)); time.sleep(12); shot('7'); T = text(); ok('허용은 다시 안 물어봄', '확정했어요' in T, T[:200] if '확정했어요' not in T else '')
+print(open(os.path.join(os.environ['LOCALAPPDATA'], 'LolHelper', '기록.txt'), encoding='utf-8').read())
+for x in wins(): U.PostMessageW(x[0], 0x10, 0, 0)
+print('실패', bad)
