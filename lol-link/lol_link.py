@@ -3,9 +3,12 @@
 하는 일
  1. 내 PC에 켜진 롤 클라이언트에게 "지금 픽창이야? 누가 뭘 골랐어?"를 물어본다.
  2. 그 답을 1600x900 창에 띄운 사이트에 알려 준다. 사이트가 픽을 자동으로 채운다.
+ 3. 사이트가 고른 룬과 스펠을 픽창에서 롤에 넣어 준다. 사이트에서 끌 수 있다.
 
 지키는 것
- - 읽기만 한다. 픽, 밴, 수락 같은 것을 대신 누르지 않는다.
+ - 롤에서 바꾸는 것은 룬과 스펠뿐이다. 픽, 밴, 수락 같은 것을 대신 누르지 않는다.
+ - 룬은 '맞라인 도우미'라는 전용 페이지에만 넣는다. 내가 만든 룬 페이지는 고치거나 지우지 않는다.
+ - 점멸은 지금 쓰는 키(D나 F)에 그대로 둔다. 내가 직접 바꾼 룬이나 스펠은 자동으로 덮어쓰지 않는다.
  - 게임 메모리를 읽지 않는다. 라이엇이 PC 안에서만 열어 주는 주소(127.0.0.1)만 쓴다.
  - 소환사 이름은 사이트로 보내지 않는다. 챔피언과 포지션만 보낸다.
  - 설정.txt에 적은 사이트만 이 프로그램에 물어볼 수 있다.
@@ -21,6 +24,10 @@ DATA = Path(os.environ.get('LOCALAPPDATA') or HERE) / 'LolHelper'   # 창의 로
 PORT = 21987                                   # 사이트와 약속한 번호. 바꾸면 연결되지 않는다
 LANE = {'TOP': 'TOP', 'JUNGLE': 'JUNGLE', 'MIDDLE': 'MID', 'BOTTOM': 'ADC', 'UTILITY': 'SUP'}
 RIFT = 11                                      # 소환사의 협곡 지도 번호
+PAGE = '맞라인 도우미'                          # 룬을 넣는 전용 페이지 이름
+STYLES = {8000, 8100, 8200, 8300, 8400}        # 정밀, 지배, 마법, 영감, 결의
+FLASH = 4
+SPELLS = {1, 3, FLASH, 6, 7, 11, 12, 14, 21}   # 정화, 탈진, 점멸, 유체화, 회복, 강타, 순간이동, 점화, 방어막
 
 
 # ---------- 기록 ----------
@@ -66,8 +73,8 @@ def settings():
 
 
 # ---------- 롤 클라이언트에게 묻기 ----------
-def ask(port, path, password=None, wait=2):
-    """내 PC의 롤에게 물어본다. 답이 없거나 틀리면 None"""
+def ask(port, path, password=None, wait=2, method='GET', body=None):
+    """내 PC의 롤에게 물어본다. 답이 없거나 틀리면 None, 답이 비어 있으면 True"""
     # 롤이 스스로 만든 인증서를 써서 확인을 건너뛴다. 상대가 항상 내 PC(127.0.0.1)라서 밖으로 나가지 않는다
     tls = ssl.create_default_context(); tls.check_hostname = False; tls.verify_mode = ssl.CERT_NONE
     c = http.client.HTTPSConnection('127.0.0.1', port, timeout=wait, context=tls)
@@ -75,9 +82,11 @@ def ask(port, path, password=None, wait=2):
         h = {'Accept': 'application/json'}
         if password:
             h['Authorization'] = 'Basic ' + base64.b64encode(f'riot:{password}'.encode()).decode()
-        c.request('GET', path, headers=h)
-        r = c.getresponse(); body = r.read()
-        return json.loads(body) if r.status == 200 else None
+        if body is not None:
+            body = json.dumps(body).encode(); h['Content-Type'] = 'application/json'
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse(); text = r.read()
+        return (json.loads(text) if text.strip() else True) if 200 <= r.status < 300 else None
     except (OSError, ValueError, http.client.HTTPException):
         return None
     finally:
@@ -120,7 +129,9 @@ def read_select(s):
         return {'c': p.get('championId') or p.get('championPickIntent') or 0, 'r': LANE.get(str(p.get('assignedPosition') or '').upper(), '')}
     mine = s.get('myTeam') or []; me = s.get('localPlayerCellId')
     my = next((p for p in mine if p.get('cellId') == me), None)
-    return {'phase': 'select', 'me': one(my) if my else {'c': 0, 'r': ''},
+    # 내 챔피언을 확정했는지. 고르는 중(커서만 올린 상태)에는 룬을 넣지 않는다
+    lock = bool(my and my.get('championId')) and any(a.get('actorCellId') == me and a.get('type') == 'pick' and a.get('completed') for g in s.get('actions') or [] for a in g)
+    return {'phase': 'select', 'me': {**(one(my) if my else {'c': 0, 'r': ''}), 'lock': lock},
             'ally': [one(p) for p in mine if p is not my], 'foe': [one(p) for p in s.get('theirTeam') or []]}
 
 
@@ -137,12 +148,48 @@ def read_game(players, name):
             'foe': [one(p) for p in players if p.get('team') != my.get('team')]}
 
 
+def my_spells(s):
+    """픽창에서 내가 지금 고른 스펠 두 개 [D, F]"""
+    my = next((p for p in s.get('myTeam') or [] if p.get('cellId') == s.get('localPlayerCellId')), None) if isinstance(s, dict) else None
+    return [my.get('spell1Id') or 0, my.get('spell2Id') or 0] if my else None
+
+
+def order(want, now, flash):
+    """넣을 스펠의 자리를 정한다. 점멸은 지금 자리(없으면 마지막으로 쓰던 자리)에, 이미 있는 스펠은 그 자리에 둔다"""
+    a, b = want
+    if FLASH in want:
+        at = now.index(FLASH) if FLASH in now else flash; other = b if a == FLASH else a
+        return [FLASH, other] if at == 0 else [other, FLASH]
+    return [b, a] if now[0] == b or now[1] == a else [a, b]
+
+
+def check(b):
+    """사이트가 보낸 룬과 스펠이 말이 되는지 본다. 아니면 None"""
+    if not isinstance(b, dict):
+        return None
+    num = lambda v: isinstance(v, int) and not isinstance(v, bool)
+    r, s, out = b.get('runes'), b.get('spells'), {'auto': b.get('auto') is True, 'name': re.sub(r'[^\w ]', '', str(b.get('name') or ''))[:12]}
+    if r is not None:
+        ok = isinstance(r, dict) and num(r.get('p')) and num(r.get('s')) and r['p'] in STYLES and r['s'] in STYLES and r['p'] != r['s'] and isinstance(r.get('ids'), list) and len(r['ids']) == 9 and all(num(x) and 5000 <= x < 10000 for x in r['ids'])
+        if not ok:
+            return None
+        out['runes'] = {'primaryStyleId': r['p'], 'subStyleId': r['s'], 'selectedPerkIds': r['ids']}
+    if s is not None:
+        if not (isinstance(s, list) and len(s) == 2 and s[0] != s[1] and all(num(x) and x in SPELLS for x in s)):
+            return None
+        out['spells'] = s
+    return out
+
+
 class Watcher:
     """롤을 계속 보다가 바뀌면 사이트에 알린다"""
     def __init__(self, folder='', live_port=2999, say=say):
         self.folder, self.live_port, self.say = folder, live_port, say
         self.cv = threading.Condition(); self.v = int(time.time() * 10); self.game = 0; self.rift = True
         self.now = {'phase': 'none'}; self.told = None; self.stop = False; self.seen = time.time()   # seen: 사이트가 마지막으로 물어본 때
+        self.put_r = self.put_s = None; self.one = threading.Lock()      # 이번 판에 내가 넣은 룬과 스펠
+        try: self.flash = 0 if (DATA / '점멸.txt').read_text(encoding='utf-8').strip() == 'D' else 1
+        except OSError: self.flash = 1
 
     def put(self, st):
         """바뀐 것이 있을 때만 번호(v)를 올린다"""
@@ -150,7 +197,7 @@ class Watcher:
         if st['phase'] in ('select', 'game'):
             # 새 픽창이거나, 픽창 없이 바로 시작한 게임이면 새 판으로 친다
             if old['phase'] not in ('select', 'game', 'load') or (st['phase'] == 'select' and old['phase'] == 'game'):
-                self.game += 1
+                self.game += 1; self.put_r = self.put_s = None
             st['s'] = f'{self.start}-{self.game}'
         if st != old:
             with self.cv:
@@ -175,7 +222,7 @@ class Watcher:
                 self.put({'phase': 'other'}); return 3
             s = ask(key[0], '/lol-champ-select/v1/session', key[1])
             if s and s.get('myTeam'):
-                self.put(read_select(s))
+                self.put(read_select(s)); self.see_flash(my_spells(s))
             return 0.8
         # 게임 중에는 클라이언트가 꺼져 있을 수도 있어서 게임에 직접 물어본다
         if phase in ('GameStart', 'InProgress', 'Reconnect') or phase is None:
@@ -193,6 +240,69 @@ class Watcher:
         self.put({'phase': 'client' if phase else 'none'})
         return 1.5 if phase else 3
 
+    def see_flash(self, sp):
+        """점멸을 D와 F 가운데 어디에 두는 사람인지 기억한다"""
+        if sp and FLASH in sp and sp.index(FLASH) != self.flash:
+            self.flash = sp.index(FLASH)
+            try: DATA.mkdir(parents=True, exist_ok=True); (DATA / '점멸.txt').write_text('DF'[self.flash], encoding='utf-8')
+            except OSError: pass
+
+    def apply(self, b):
+        """사이트가 고른 룬과 스펠을 넣는다. 픽창에서만 된다"""
+        with self.one:
+            key = lockfile(self.folder)
+            if not key or self.now['phase'] != 'select':
+                return {'ok': False, 'why': 'phase'}
+            to = lambda path, method='GET', body=None: ask(key[0], path, key[1], 4, method, body)
+            out = {'ok': True}
+            if 'runes' in b: out['runes'] = self.runes(to, b['runes'], f'{PAGE} {b["name"]}'.strip(), b['auto'])
+            if 'spells' in b: out['spells'] = self.spells(to, b['spells'], b['auto'])
+            self.say(f'룬과 스펠 넣기({b["name"]}): 룬 {out.get("runes")}, 스펠 {out.get("spells")}')
+            return out
+
+    def runes(self, to, want, name, auto):
+        now = to('/lol-perks/v1/currentpage'); now = now if isinstance(now, dict) else {}
+        ids = lambda p: (p.get('id'), p.get('primaryStyleId'), p.get('subStyleId'), tuple(p.get('selectedPerkIds') or []))
+        ours = lambda p: str(p.get('name') or '').startswith(PAGE) and p.get('isDeletable', True)
+        if auto and self.put_r and ids(now) != self.put_r:
+            return 'user'                          # 넣은 뒤에 직접 바꿨으면 그대로 둔다
+        if ours(now) and ids(now)[1:] == (want['primaryStyleId'], want['subStyleId'], tuple(want['selectedPerkIds'])) and now.get('name') == name:
+            self.put_r = ids(now); return 'same'
+        pages = to('/lol-perks/v1/pages')
+        if not isinstance(pages, list):
+            return 'fail'
+        old = [p for p in pages if ours(p)]
+        if not old:                                # 빈자리가 없으면 남의 페이지를 지우지 않고 알려 준다
+            inv = to('/lol-perks/v1/inventory'); inv = inv if isinstance(inv, dict) else {}
+            if inv.get('canAddCustomPage') is False or (inv.get('ownedPageCount') and inv.get('customPageCount', 0) >= inv['ownedPageCount']):
+                return 'full'
+        for p in old:                              # 전용 페이지는 지우고 새로 만들어야 롤 화면에 바로 보인다
+            to(f'/lol-perks/v1/pages/{int(p["id"])}', 'DELETE')
+        made = to('/lol-perks/v1/pages', 'POST', {'name': name, 'current': True, **want})
+        if not isinstance(made, dict) or not made.get('id'):
+            return 'fail'
+        to('/lol-perks/v1/currentpage', 'PUT', made['id'])
+        now = to('/lol-perks/v1/currentpage'); now = now if isinstance(now, dict) else {}
+        if now.get('id') != made['id'] or now.get('isValid') is False:
+            return 'fail'
+        self.put_r = ids(now); return 'done'
+
+    def spells(self, to, want, auto):
+        now = my_spells(to('/lol-champ-select/v1/session'))
+        if not now:
+            return 'fail'
+        if auto and self.put_s and now != self.put_s:
+            return 'user'
+        new = order(want, now, self.flash)
+        if new == now:
+            self.put_s = now; return 'same'
+        if not to('/lol-champ-select/v1/session/my-selection', 'PATCH', {'spell1Id': new[0], 'spell2Id': new[1]}):
+            return 'fail'
+        now = my_spells(to('/lol-champ-select/v1/session'))
+        if now != new:
+            return 'fail'
+        self.put_s = new; return 'done'
+
     def run(self):
         while not self.stop:
             try:
@@ -207,7 +317,7 @@ class Watcher:
         with self.cv:
             self.cv.wait_for(lambda: self.v != v, sec)
             self.seen = time.time()
-            return {**self.now, 'v': self.v}
+            return {**self.now, 'v': self.v, 'can': 1}   # can: 룬과 스펠을 넣을 수 있는 버전
 
 
 # ---------- 사이트에 알려 주기 ----------
@@ -229,7 +339,7 @@ def server(w, origin, port=PORT):
                 self.send_header(k, v)
             self.end_headers(); self.wfile.write(b)
         def do_OPTIONS(self):
-            self.send(204, None, [('Access-Control-Allow-Methods', 'GET'), ('Access-Control-Allow-Private-Network', 'true')]) if self.ok() else self.send(403)
+            self.send(204, None, [('Access-Control-Allow-Methods', 'GET, POST'), ('Access-Control-Allow-Headers', 'Content-Type'), ('Access-Control-Allow-Private-Network', 'true')]) if self.ok() else self.send(403)
         def do_GET(self):
             u = urlsplit(self.path)
             if not self.ok(): return self.send(403)
@@ -238,6 +348,16 @@ def server(w, origin, port=PORT):
             except ValueError: v = 0
             try: self.send(200, w.wait(v))
             except OSError: pass                   # 기다리는 동안 창을 닫은 경우
+        def do_POST(self):
+            n = int(self.headers.get('Content-Length') or 0) if (self.headers.get('Content-Length') or '0').isdigit() else 0
+            body = self.rfile.read(min(n, 4096))
+            if not self.ok(): return self.send(403)
+            if self.path != '/apply': return self.send(404, {})
+            try: b = check(json.loads(body)) if n <= 4096 else None
+            except ValueError: b = None
+            if not b: return self.send(400, {'ok': False, 'why': 'bad'})
+            try: self.send(200, w.apply(b))
+            except OSError: pass
     class S(ThreadingHTTPServer):
         daemon_threads = True; allow_reuse_address = os.name != 'nt'
     return S(('127.0.0.1', port), H)
