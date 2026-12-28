@@ -468,7 +468,7 @@ def main():
         closed = closed or time.time()
         if not srv:                                # 먼저 켠 프로그램이 창을 맡았다
             say('이미 켜져 있어서 창만 새로 열었어요.'); return
-        if p and closed - t >= 8:
+        if p and closed - t >= 4:
             break
         # 전에 열어 둔 창에 합쳐지면 닫혔는지 바로 알 수 없다. 사이트가 10분 동안 안 물어보면 끝낸다
         if time.time() - w.seen > 600:

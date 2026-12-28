@@ -63,7 +63,7 @@ def sleepy():
 hs = http.server.ThreadingHTTPServer(('127.0.0.1', 8500), Sleepy); threading.Thread(target=hs.serve_forever, daemon=True).start()
 open('dist/설정.txt', 'w', encoding='utf-8').write('site=http://127.0.0.1:8500\n')
 q0 = subprocess.Popen([os.path.abspath('dist/lol_link.exe')]); ok('자는 동안 안내 창', until(splash, 20)); time.sleep(2); shot('0'); ok('자는 동안 사이트 창은 안 열림', not wins(), wins())
-ok('깨어나면 열림', until(lambda: any('시험 사이트' in x[1] for x in wins()), 40), wins()); ok('안내 창은 닫힘', not splash()); ok('502 화면은 안 보임', all(up for p, up in Sleepy.hits if p != '/healthz'), Sleepy.hits[-3:])
+ok('깨어나면 열림', until(lambda: any('시험 사이트' in x[1] for x in wins()), 40), wins()); ok('안내 창은 닫힘', not splash()); ok('502 화면은 안 보임', all(up for p, up in Sleepy.hits if p != '/healthz'), Sleepy.hits[-3:]); time.sleep(4)
 for x in wins(): U.PostMessageW(x[0], 0x10, 0, 0)
 ok('끝남', until(lambda: procs() == 0, 30)); sleepy(); Sleepy.t0 = time.time() + 900
 subprocess.Popen([os.path.abspath('dist/lol_link.exe')]); until(splash, 20); [U.PostMessageW(h, 0x10, 0, 0) for h in splash()]; ok('안내 창을 닫으면 끝남', until(lambda: procs() == 0, 45) and not wins(), (procs(), wins())); os.remove('dist/설정.txt')
