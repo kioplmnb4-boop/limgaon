@@ -13,7 +13,7 @@
  - 소환사 이름은 사이트로 보내지 않는다. 챔피언과 포지션만 보낸다.
  - 설정.txt에 적은 사이트만 이 프로그램에 물어볼 수 있다.
 """
-import base64, http.client, json, os, re, ssl, subprocess, sys, threading, time, webbrowser
+import base64, http.client, json, os, re, ssl, subprocess, sys, threading, time, urllib.request, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -363,6 +363,51 @@ def server(w, origin, port=PORT):
     return S(('127.0.0.1', port), H)
 
 
+# ---------- 사이트 깨우기 ----------
+# 사이트가 무료 서버에 있어서 15분쯤 아무도 안 쓰면 잠든다. 자는 동안 창을 열면 502 오류가 보여서, 깨어난 걸 확인하고 연다
+def awake(origin, wait):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(origin + '/healthz', headers={'User-Agent': 'lol-link'}), timeout=wait) as r:
+            return r.status == 200 and b'"ok"' in r.read(60)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+def wake(origin, limit=120):
+    """깨어날 때까지 작은 안내 창을 띄운다. 안내 창을 닫으면 False"""
+    if awake(origin, 3):
+        return True
+    say('사이트가 자고 있어서 깨우는 중이에요.'); st = {'up': False, 'quit': False}; t = time.time()
+
+    def poll():
+        while not st['up'] and not st['quit'] and time.time() - t < limit:
+            st['up'] = awake(origin, 30)
+            if not st['up']: time.sleep(2)
+    w = threading.Thread(target=poll, daemon=True); w.start()
+    try:
+        import tkinter as tk
+        from tkinter import ttk
+        r = tk.Tk(); r.title('롤 맞라인 도우미'); r.configure(bg='#faf5e9'); r.resizable(False, False)
+        try: r.iconbitmap(sys.executable)
+        except tk.TclError: pass
+        x, y = (r.winfo_screenwidth() - 440) // 2, (r.winfo_screenheight() - 170) // 2; r.geometry(f'440x170+{x}+{y}')
+        tk.Label(r, text='사이트를 깨우는 중이에요', bg='#faf5e9', fg='#3b2417', font=('맑은 고딕', 15, 'bold')).pack(pady=(28, 4))
+        note = tk.Label(r, text='무료 서버라 쉬고 있었어요. 보통 1분 안에 열려요.', bg='#faf5e9', fg='#70563f', font=('맑은 고딕', 10)); note.pack()
+        b = ttk.Progressbar(r, mode='indeterminate', length=340); b.pack(pady=18); b.start(12)
+
+        def tick():
+            if not w.is_alive(): r.destroy(); return
+            if time.time() - t > 60: note.config(text='평소보다 오래 걸려요. 인터넷이 연결돼 있는지 봐주세요.')
+            r.after(300, tick)
+
+        def close(): st['quit'] = True; r.destroy()
+        r.protocol('WM_DELETE_WINDOW', close); r.after(300, tick); r.mainloop()
+    except Exception as e:                         # 안내 창을 못 띄워도 기다리기는 한다
+        say(f'안내 창을 못 띄웠어요: {type(e).__name__}'); w.join()
+    say('사이트가 깨어났어요.' if st['up'] else '안내 창을 닫아서 끝낼게요.' if st['quit'] else '사이트가 아직 안 깨어났어요. 창은 열어 볼게요.')
+    return not st['quit']
+
+
 # ---------- 창 ----------
 def browser():
     """윈도우에 원래 있는 Edge를 주소창 없는 창으로 쓴다. 없으면 크롬"""
@@ -408,16 +453,22 @@ def main():
             threading.Thread(target=f, daemon=True).start()
         return v
 
-    srv = serve(); p = window(s); t = time.time(); closed = 0
+    srv = serve()
+    if not wake(s['origin']):
+        return
+    p = window(s); t = pinged = time.time(); closed = 0
     say(f'{s["w"]}x{s["h"]} 창을 열었어요.' if p else 'Edge나 크롬을 못 찾아서 기본 브라우저로 열었어요.')
     while True:
         time.sleep(1); srv = srv or serve()
+        # 롤을 켜 둔 동안(또는 창을 연 지 1시간까지)에는 사이트가 잠들지 않게 10분마다 두드린다
+        if time.time() - pinged > 600 and (w.now['phase'] != 'none' or time.time() - t < 3600):
+            pinged = time.time(); threading.Thread(target=awake, args=(s['origin'], 30), daemon=True).start()
         if p and p.poll() is None:                 # 창이 열려 있다
             continue
         closed = closed or time.time()
         if not srv:                                # 먼저 켠 프로그램이 창을 맡았다
             say('이미 켜져 있어서 창만 새로 열었어요.'); return
-        if p and closed - t >= 8:
+        if p and closed - t >= 4:
             break
         # 전에 열어 둔 창에 합쳐지면 닫혔는지 바로 알 수 없다. 사이트가 10분 동안 안 물어보면 끝낸다
         if time.time() - w.seen > 600:
