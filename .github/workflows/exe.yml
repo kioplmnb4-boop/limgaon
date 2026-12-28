@@ -1,0 +1,31 @@
+# 롤 연동 프로그램을 윈도우에서 exe로 만들고 켜 본다. 결과는 exe-out 가지에 올라간다
+name: exe
+on: { push: { branches: [exe] } }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { shell: pwsh, working-directory: lol-link } }
+    env: { PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q pyinstaller pillow uiautomation
+      - run: pyinstaller --onefile --noconsole --noupx --clean --name lol_link --icon app.ico lol_link.py
+      - name: 켜 보기
+        run: |
+          mkdir out | Out-Null
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { echo "해상도: $_" }
+          python win_test.py 2>&1 | Tee-Object -FilePath out/result.txt
+        continue-on-error: true
+      - name: 결과 올리기
+        if: always()
+        run: |
+          if (Test-Path dist/lol_link.exe) { Copy-Item dist/lol_link.exe out/ }
+          cd out
+          git init -q -b exe-out
+          git add -A
+          git -c user.name=Claude -c user.email=noreply@anthropic.com commit -qm "exe와 시험 결과"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" exe-out
