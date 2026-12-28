@@ -43,6 +43,30 @@ def press(name, exact=True):
         if b.Exists(2, .3): b.Click(simulateMove=False); return True
     return False
 
+class Sleepy(__import__('http.server').server.BaseHTTPRequestHandler):
+    t0 = None; hits = []
+    def log_message(self, *a): pass
+    def do_GET(self):
+        C = Sleepy; C.t0 = C.t0 or time.time(); up = time.time() - C.t0 > 14; C.hits.append((self.path, up)); b = (b'{"ok":true}' if self.path == '/healthz' else '<title>시험 사이트</title>안녕'.encode()) if up else b'<h1>502</h1>'
+        self.send_response(200 if up else 502); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+def splash():
+    r = []
+    @ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+    def f(h, _):
+        c = ctypes.create_unicode_buffer(100); U.GetClassNameW(h, c, 100)
+        if c.value.startswith('Tk') and U.IsWindowVisible(h): r.append(h)
+        return True
+    U.EnumWindows(f, 0); return r
+import http.server, threading
+def sleepy():
+    Sleepy.t0 = None; Sleepy.hits = []
+hs = http.server.ThreadingHTTPServer(('127.0.0.1', 8500), Sleepy); threading.Thread(target=hs.serve_forever, daemon=True).start()
+open('dist/설정.txt', 'w', encoding='utf-8').write('site=http://127.0.0.1:8500\n')
+q0 = subprocess.Popen([os.path.abspath('dist/lol_link.exe')]); ok('자는 동안 안내 창', until(splash, 20)); time.sleep(2); shot('0'); ok('자는 동안 사이트 창은 안 열림', not wins(), wins())
+ok('깨어나면 열림', until(lambda: any('시험 사이트' in x[1] for x in wins()), 40), wins()); ok('안내 창은 닫힘', not splash()); ok('502 화면은 안 보임', all(up for p, up in Sleepy.hits if p != '/healthz'), Sleepy.hits[-3:])
+for x in wins(): U.PostMessageW(x[0], 0x10, 0, 0)
+ok('끝남', until(lambda: procs() == 0, 30)); sleepy(); Sleepy.t0 = time.time() + 900
+subprocess.Popen([os.path.abspath('dist/lol_link.exe')]); until(splash, 20); [U.PostMessageW(h, 0x10, 0, 0) for h in splash()]; ok('안내 창을 닫으면 끝남', until(lambda: procs() == 0, 45) and not wins(), (procs(), wins())); os.remove('dist/설정.txt')
 print('화면', U.GetSystemMetrics(0), U.GetSystemMetrics(1), '배율', U.GetDpiForSystem() / 96)
 F.client(r'C:\Riot Games\League of Legends'); F.live(2999)
 exe = os.path.abspath('dist/lol_link.exe'); print('크기', os.path.getsize(exe) // 1024, 'KB')
